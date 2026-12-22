@@ -1,0 +1,41 @@
+<canvas id="view" aria-label="3D oyun alanı"></canvas>
+<div id="hud">
+  <div id="top">
+    <button id="pause" class="chip" type="button" aria-label="Duraklat"><svg width="22" height="24" viewBox="0 0 22 24" fill="currentColor"><rect x="2" y="1" width="6.5" height="22" rx="2.5"/><rect x="13.5" y="1" width="6.5" height="22" rx="2.5"/></svg></button>
+    <div id="speed" class="chip"><b id="kmh">0</b><span>km/s</span><span id="gear" aria-label="Vites">D</span></div>
+    <div id="trip" class="chip" aria-label="Gidilen yol"><svg width="20" height="22" viewBox="0 0 20 22" fill="currentColor"><path d="M7.4 1 1 21h7.2l.5-4h2.6l.5 4H19L12.6 1h-1.4l.2 3H8.6l.2-3Zm1 6h3.2l.4 5H8Z" fill-rule="evenodd"/></svg><b id="dist">0 m</b></div>
+    <button id="fix" class="chip" type="button" hidden>Düzelt</button>
+  </div>
+  <div id="place" role="status"><span id="placeName"></span></div>
+  <div id="steer" class="pad" data-zone>
+    <button class="hold" type="button" data-hold="left" aria-label="Sola dön"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
+    <button class="hold" type="button" data-hold="right" aria-label="Sağa dön"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button>
+  </div>
+  <button id="cam" type="button" aria-label="Sürücü kamerasına geç"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.4"/></svg></button>
+  <div id="pedals" class="pad" data-zone>
+    <button class="hold" id="brake" type="button" data-hold="brake" aria-label="Fren ve geri"><svg viewBox="0 0 40 36" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"><path d="M4 7h32M4 18h32M7 29h26"/></svg></button>
+    <button class="hold" id="gas" type="button" data-hold="gas" aria-label="Gaz"><svg viewBox="0 0 40 60" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"><path d="M9 6h28M8 18h27M6 30h27M5 42h26M4 54h26"/></svg></button>
+  </div>
+</div>
+<div id="menu">
+  <div><h1>Snow Off&#8209;Road</h1><p>Şelaleler, köprüler ve buzullar arasında bitmeyen bir yol.</p></div>
+  <div>
+    <div id="start"><button id="go" class="cta" type="button" disabled>Yükleniyor…</button>
+    <button id="fresh" class="chip" type="button" hidden>Baştan başla</button></div>
+    <p id="help"></p>
+  </div>
+</div>
+<div id="paused" hidden><h2>Duraklatıldı</h2><button id="resume" class="cta" type="button">Devam et</button>
+  <div class="row"><button id="photo" class="chip" type="button">Fotoğraf çek</button><button id="book" class="chip" type="button">Yol günlüğü</button></div>
+  <div id="prefs"><button id="sound" class="chip" type="button" role="switch">Ses</button><button id="music" class="chip" type="button" role="switch">Müzik</button><button id="restart" class="chip" type="button">Baştan başla</button></div></div>
+<div id="shoot" hidden>
+  <p id="shootTip">Kaydırarak dön, iki parmakla yaklaş</p>
+  <button id="shootBack" class="chip" type="button">Geri</button>
+  <button id="shutter" type="button" aria-label="Fotoğraf çek"></button>
+  <label class="chip" id="zoomBox"><span>Yakınlık</span><input id="zoom" type="range" min="0" max="100" value="55" aria-label="Yakınlık"></label>
+</div>
+<div id="shot" hidden><img id="shotImg" alt="Çektiğin fotoğraf"><p id="shotTip"></p>
+  <div class="row"><button id="shotSave" class="cta" type="button">Kaydet</button><button id="shotClose" class="chip" type="button">Kapat</button></div></div>
+<div id="journal" hidden><header><h2>Yol günlüğü</h2><p id="bookSum"></p><button id="bookClose" class="chip" type="button">Kapat</button></header><ul id="bookList"></ul></div>
+<div id="info"></div>
+<div id="error" role="alert" hidden><div><p></p><button id="reload" class="cta" type="button" hidden>Yenile</button></div></div>

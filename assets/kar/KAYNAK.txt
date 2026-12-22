@@ -1,0 +1,6 @@
+Gerçek kar adımı kayıtları (5 adet)
+Kaydeden : Ryding
+Lisans   : CC0 1.0 (serbest kullanım, kaynak gösterme zorunlu değil)
+Kaynak   : http://freesound.org/people/Ryding/sounds/94337/
+Alındığı yer: Ubuntu "minetest-data" 5.6.1 paketi (mods/default/README.txt içinde lisansı yazılı)
+Oyunda   : tools/samples.mjs ile kırpılıp MP3'e çevrilir ve src/audio/snowSamples.js içine gömülür.
