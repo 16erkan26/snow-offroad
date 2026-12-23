@@ -8,6 +8,9 @@ import { SUN_DIR, trailX, trailFrame } from '../world/path.js';
 const SLOPE = Math.atan2(0.52, 0.72);          // ön camın geriye yatışı
 const PIVOTS = [[0.46, 0.1], [-0.2, 0.1]], ARM = 0.56, SWEEP = 1.72, REST = 1.42; // açı: 0 = dik, + = sürücünün soluna... (-x)
 
+/** Kadran açıları: 0-140 km/s ve 0-6 (x1000 d/dk) aynı yayı kullanır. */
+const DIAL = { sweep: 2.25, x: 0.083, r: 0.06 }, angle = (k) => (k * 2 - 1) * DIAL.sweep;
+
 export class Cockpit {
   constructor(root, cockpit) {
     // Cam düzlemi: x sağ-sol, y cam boyunca yukarı, z dışarı
@@ -53,15 +56,65 @@ export class Cockpit {
     this.glass.position.z = 0.012; this.glass.renderOrder = 25; this.glass.frustumCulled = false;
     this.pane.add(this.glass);
     this.u.uSun.value.set(...SUN_DIR);
-    this._screen(cockpit);
+    this._screen(cockpit); this._cluster(cockpit); this._sideGlass(cockpit);
     this.t = 2;
+  }
+
+  /** İki kadranlı gösterge: solda devir, sağda hız; ortada vites ve dijital hız. */
+  _cluster(cockpit) {
+    const W = 1024, H = 420, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = W; c.height = H; const k = W / 0.336;
+    const face = (tex) => new THREE.MeshBasicMaterial({ map: tex, fog: false }), texture = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+    const paint = () => {
+      g.fillStyle = '#080a12'; g.fillRect(0, 0, W, H);
+      const dial = (x, max, step, sub, red, unit, div) => {
+        const cx = W / 2 + x * k, cy = H / 2 - 4, R = DIAL.r * k; g.save(); g.translate(cx, cy);
+        const f = g.createRadialGradient(0, 0, R * 0.2, 0, 0, R * 1.08); f.addColorStop(0, '#1b2136'); f.addColorStop(1, '#0a0d18'); g.fillStyle = f; g.beginPath(); g.arc(0, 0, R * 1.08, 0, 7); g.fill(); g.lineWidth = 7; g.strokeStyle = '#aeb6c9'; g.stroke(); g.lineWidth = 2; g.strokeStyle = '#3d4663'; g.beginPath(); g.arc(0, 0, R * 1.0, 0, 7); g.stroke();
+        g.strokeStyle = '#e23b3b'; g.lineWidth = 9; g.beginPath(); g.arc(0, 0, R * 0.93, angle(red / max) - Math.PI / 2, angle(1) - Math.PI / 2); g.stroke();
+        for (let v = 0; v <= max + 1e-6; v += step / sub) { const a = angle(v / max), big = Math.abs(v / step - Math.round(v / step)) < 1e-6, s = Math.sin(a), q = -Math.cos(a); g.strokeStyle = v >= red ? '#ff6a5e' : '#fff'; g.lineWidth = big ? 6 : 2.5; g.beginPath(); g.moveTo(s * R * 0.95, q * R * 0.95); g.lineTo(s * R * (big ? 0.80 : 0.87), q * R * (big ? 0.80 : 0.87)); g.stroke();
+          if (big) { g.fillStyle = v >= red ? '#ff8a7e' : '#fff'; g.font = '800 34px "Baloo 2", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(Math.round(v / div)), s * R * 0.63, q * R * 0.63 + 2); } }
+        g.fillStyle = '#9fb6ff'; g.font = '600 24px "Baloo 2", system-ui, sans-serif'; g.fillText(unit, 0, R * 0.62); g.restore();
+      };
+      dial(-DIAL.x, 6000, 1000, 4, 5000, 'd/dk x1000', 1000); dial(DIAL.x, 140, 20, 2, 120, 'km/s', 1);
+    };
+    paint(); const tex = texture(c); document.fonts?.load?.('800 34px "Baloo 2"').then(() => { paint(); tex.needsUpdate = true; }, () => {});
+    const G = new THREE.Group(); G.position.set(0.38, 1.203, 0.507); G.rotation.x = 0.16; cockpit.add(G);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.336, 0.138).rotateY(Math.PI), face(tex)); G.add(plate);
+    const red = new THREE.MeshBasicMaterial({ color: 0xff4a3a, fog: false }), hub = new THREE.MeshBasicMaterial({ color: 0x1a1e2c, fog: false });
+    const shape = new THREE.BufferGeometry(); shape.setAttribute('position', new THREE.Float32BufferAttribute([-0.0016, -0.013, 0, 0.0016, -0.013, 0, 0, 0.051, 0], 3));
+    red.side = THREE.DoubleSide;
+    this.needles = [1, -1].map((s) => { const n = new THREE.Mesh(shape, red), h = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0095, 0.007, 18).rotateX(Math.PI / 2), hub); n.position.set(s * DIAL.x, 0.0013, -0.004); h.position.set(s * DIAL.x, 0.0013, -0.004); G.add(n, h); return n; });
+    const d = (this.gearCanvas = document.createElement('canvas')); d.width = 96; d.height = 160; this.gearTex = texture(d);
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.0335, 0.056).rotateY(Math.PI), face(this.gearTex)); p.position.set(0, 0.002, -0.0012); G.add(p);
+    this.shown = ''; this.rpm = 800;
+  }
+
+  _gear(gear, kmh) {
+    const key = gear + kmh; if (key === this.shown) return; this.shown = key;
+    const g = this.gearCanvas.getContext('2d'); g.fillStyle = '#080a12'; g.fillRect(0, 0, 96, 160); g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = gear === 'R' ? '#ffb526' : '#fff'; g.font = '800 74px "Baloo 2", system-ui, sans-serif'; g.fillText(gear, 48, 52); g.fillStyle = '#ffcf8a'; g.font = '800 42px "Baloo 2", system-ui, sans-serif'; g.fillText(kmh, 48, 124); this.gearTex.needsUpdate = true;
+  }
+
+  /** Yan camlar: köşelerde buz çiçeği, belli belirsiz gökyüzü yansıması. */
+  _sideGlass(cockpit) {
+    const P = []; for (const s of [1, -1]) { const v = (y, z) => [s * (0.782 - (y - 1.2) * 0.13), y, z], a = v(1.2, 0.86), b = v(1.79, 0.46), c = v(1.79, -1.8), d = v(1.2, -1.8); P.push(...a, ...b, ...c, ...a, ...c, ...d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    this.side = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: this.u,
+      vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec3 vP; uniform sampler2D uNoise; uniform float uNight, uSnow;
+        float gap(float v, float a, float b){ return min(v - a, b - v); }
+        void main(){ float e = min(min(vP.y - 1.165, 1.775 - vP.y), max(gap(vP.z, -0.13, 0.81 - (vP.y - 1.2) * 0.72), max(gap(vP.z, -0.95, -0.31), gap(vP.z, -1.79, -1.11)))); vec2 q = vP.zy;
+          float n = texture2D(uNoise, q * 1.4).r, f = texture2D(uNoise, q * 6.0).a; if (e < 0.0) discard; float al = smoothstep(0.07, 0.0, e + (n - 0.5) * 0.11 + (vP.y - 1.215) * 0.12) * (0.6 + 0.4 * f) * (0.25 + 0.45 * uSnow);
+          al += 0.05 * smoothstep(0.35, 0.65, fract((vP.z + vP.y * 0.8) * 1.1)) * smoothstep(1.0, 0.75, fract((vP.z + vP.y * 0.8) * 1.1)) * (1.0 - uNight); if (al < 0.005) discard;
+          gl_FragColor = vec4(mix(vec3(0.80, 0.84, 1.02), vec3(0.18, 0.23, 0.42), uNight), min(al, 0.8));
+          #include <colorspace_fragment>
+        }` })); this.side.renderOrder = 24; cockpit.add(this.side);
   }
 
   _screen(cockpit) {
     const c = (this.canvas = document.createElement('canvas')); c.width = 320; c.height = 168;
     this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.generateMipmaps = false; this.tex.minFilter = THREE.LinearFilter;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.292, 0.15), new THREE.MeshBasicMaterial({ map: this.tex, fog: false }));
-    m.position.set(-0.08, 1.158, 0.5035); m.rotation.set(0.15, Math.PI, 0, 'YXZ'); cockpit.add(m);
+    m.position.set(-0.08, 1.187, 0.4605); m.rotation.set(-0.15, Math.PI, 0, 'YXZ'); cockpit.add(m);
     this.next = 0;
   }
 
@@ -86,13 +139,17 @@ export class Cockpit {
     this.tex.needsUpdate = true;
   }
 
-  update(dt, inside, speed, snow, info) {
+  update(dt, inside, speed, snow, info, gear, rpm) {
     this.glass.visible = inside; this.u.uSnow.value = snow;
     const cyc = this.u.uCycle.value;
     this.t += dt; if (this.t > cyc) { this.t -= cyc; this.u.uCycle.value = speed > 6 ? 4.6 : 7; if (this.t > this.u.uCycle.value) this.t = 0; }
     this.u.uT.value = this.t;
     const k = this.t < 1.24 ? 0.5 - 0.5 * Math.cos((Math.min(this.t, 1.24 - this.t) / 0.62) * Math.PI) : 0;
     for (const w of this.wipers) w.rotation.z = REST - k * SWEEP;
+    if (inside) {
+      const k = 1 - Math.exp(-dt * 12); this.rpm += (rpm - this.rpm) * k; this.kmh = (this.kmh || 0) + (speed * 3.6 - (this.kmh || 0)) * k;
+      this.needles[0].rotation.z = angle(Math.min(1, this.rpm / 6000)); this.needles[1].rotation.z = angle(Math.min(1, this.kmh / 140)); this._gear(gear, String(Math.round(this.kmh)));
+    }
     if (inside && (this.next -= dt) <= 0) { this.next = 0.2; this._draw(info()); }
   }
 }

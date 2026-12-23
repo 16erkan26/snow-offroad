@@ -1,5 +1,6 @@
 // Baca dumanı, kaplıca buharı, şelale püskürtüsü ve fener haleleri. İki draw call.
 import * as THREE from 'three';
+import { LAYER } from '../core/layers.js';
 import { MOOD } from './atmosphere.js';
 
 const EMIT = 26, PUFFS = 14, HALO = 40;
@@ -41,7 +42,7 @@ export class Vapor {
 #include <colorspace_fragment>
 }`,
     }));
-    for (const p of [this.puffs, this.halos]) { p.frustumCulled = false; p.renderOrder = 12; scene.add(p); }
+    for (const p of [this.puffs, this.halos]) { p.layers.set(LAYER.MAIN); p.frustumCulled = false; p.renderOrder = 12; scene.add(p); }
   }
 
   /** En yakın kaynakları yerleştir. */

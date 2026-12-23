@@ -26,6 +26,7 @@ export class Vehicle {
     this.anchor = null;         // park tutuş noktası
     this.sink = SNOW.sinkRest;  // kara batma oranı
     this.fresh = 0;             // önündeki karın tazeliği (0..1)
+    this.loose = 0.5;           // altındaki karın türü: 0 sert kabuk, 1 toz
 
     const s = cfg.suspension, sag = (cfg.mass * gravity) / 4 / s.stiffness;
     const mountY = cfg.wheel.radius + s.rest - sag;
@@ -121,14 +122,16 @@ export class Vehicle {
   _snow(dt) {
     const b = this.body, R = b.R, v = Math.abs(this.speed);
     const spin = Math.max(...this.wheels.map((w) => (w.contact ? Math.min(w.slip, 3) : 0)));
-    const goal = lerp(SNOW.sinkRest, SNOW.sinkFast, clamp(v / 20, 0, 1)) + 0.02 * Math.max(0, spin - 1);
+    this.loose = this.ground.loose(b.p.x, b.p.z);
+    const goal = lerp(SNOW.sinkRest, SNOW.sinkFast, clamp(v / 20, 0, 1)) + SNOW.sinkSpread * (this.loose - 0.5) + 0.02 * Math.max(0, spin - 1);
     this.sink = moveToward(this.sink, goal, 0.12 * dt);
-    this.fresh = 0;
+    this.fresh = this.ground.virgin = 0;
     if (this.upY < 0.4 || !this.wheels.some((w) => w.contact)) return;
     const dir = this.speed < -0.2 ? -1 : 1, l = Math.hypot(R[2], R[8]) || 1, fx = R[2] / l, fz = R[8] / l;
-    this.fresh = this.ground.freshness(b.p.x, b.p.z, fx * dir, fz * dir, this.cfg.size.halfLength);
+    this.fresh = this.ground.virgin = this.ground.freshness(b.p.x, b.p.z, fx * dir, fz * dir, this.cfg.size.halfLength);
+    const g = this.ground.wind, push = clamp((v - 1) / 4, 0, 1); b.f.x += g.x * push; b.f.z += g.z * push;
     if (v > 0.05) {
-      const F = this.fresh * (SNOW.resistBase + SNOW.resistLinear * v + SNOW.resistSquare * v * v) * clamp(v, 0, 1) * dir;
+      const F = this.fresh * lerp(0.65, 1.35, this.loose) * (SNOW.resistBase + SNOW.resistLinear * v + SNOW.resistSquare * v * v) * clamp(v, 0, 1) * dir;
       b.f.x -= fx * F; b.f.z -= fz * F;
     }
     const depth = clamp(this.ground.depthAt(b.p.x, b.p.z) / SNOW.depth, 0, 1);

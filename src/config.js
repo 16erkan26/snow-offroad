@@ -1,7 +1,7 @@
 // Tüm ayarlanabilir değerler tek yerde. Birimler SI (m, kg, s, N).
 // Koordinatlar: +Y yukarı, araç ileri yönü +Z, aracın solu +X.
 
-export const VERSION = 'v7';
+export const VERSION = 'v11';
 
 export const WORLD = {
   seed: 2026,
@@ -18,6 +18,11 @@ export const SNOW = {
   res: 0.125,          // iz çözünürlüğü (m)
   resistBase: 750, resistLinear: 85, resistSquare: 3.2, // N, taze karı yarma direnci
   sideDamping: 1500,
+  // Tutuş (sürtünme katsayısı): açılmış yol, el değmemiş sert kabuk, el değmemiş toz, buz
+  gripPacked: 0.73, gripCrust: 0.57, gripPowder: 0.67, gripIce: 0.2,
+  gripFresh: 0.07, gripCold: 0.05,  // yeni yağan karın ve gece ayazının açılmış yoldan götürdüğü tutuş
+  sinkSpread: 0.05,    // toz karda daha çok, sert karda daha az batma
+  gust: 520,           // tipide yandan iten rüzgâr (N)
 };
 
 export const PHYSICS = {

@@ -1,10 +1,16 @@
 // Fizik anlık görüntüsünü görsel modele uygular. Fiziğe hiçbir şey yazmaz.
 import * as THREE from 'three';
-import { buildSuv, GAUGE } from './SuvModel.js';
+import { buildSuv } from './SuvModel.js';
+import { buildInterior, buildSteeringWheel, cabinMaterial, setKind } from './Interior.js';
+import { Mirrors, MIRROR, MIRROR_N } from './Mirrors.js';
+import { Charm } from './Charm.js';
+import { MeshBuilder } from '../core/MeshBuilder.js';
+import { onlyMain } from '../core/layers.js';
+import { SUN_DIR } from '../world/path.js';
 import { Cockpit } from './Cockpit.js';
 import { detail } from '../world/detail.js';
 import { NOISE } from '../world/noise.js';
-import { MOOD } from '../world/atmosphere.js';
+import { MOOD, REFLECT_GLSL } from '../world/atmosphere.js';
 import { S } from '../physics/PhysicsRunner.js';
 
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
@@ -12,7 +18,7 @@ const _a = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 
 export class SuvView {
-  constructor(scene, cfg, envMap) {
+  constructor(scene, cfg, envMap, hdr) {
     this.cfg = cfg;
     const g = buildSuv();
     this.root = new THREE.Group();               // model uzayı (y=0 tekerlek altı)
@@ -20,10 +26,10 @@ export class SuvView {
     const std = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, envMap, ...o });
     this.dust = { value: 0.35 };                 // sürdükçe gövdeye yapışan kar
     const paint = this._dusty(new THREE.MeshPhysicalMaterial({ vertexColors: true, envMap, roughness: 0.42, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.07, envMapIntensity: 0.95 }));
-    const matte = std({ roughness: 0.78, envMapIntensity: 0.7 }), rubber = this._dusty(std({ roughness: 0.7, envMapIntensity: 0.7 }), true);
-    const glass = this._dusty(std({ roughness: 0.05, metalness: 0.6, envMapIntensity: 1.25 }));
-    const snow = detail(new THREE.MeshLambertMaterial({ vertexColors: true }), { scale: 2.2 });
-    this.shiny = [[paint, 0.95], [matte, 0.7], [rubber, 0.7], [glass, 1.25]];
+    const rubber = this._dusty(std({ roughness: 0.7, envMapIntensity: 0.7 }), true);
+    const glass = this._glass(std({ roughness: 0.05, metalness: 0.6, envMapIntensity: 0.35 }));
+    const snow = detail(new THREE.MeshLambertMaterial({ vertexColors: true }), { scale: 2.2, real: false });
+    this.shiny = [[paint, 0.95], [rubber, 0.7], [glass, 0.35]];
     this.tailMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
     this.exterior = new THREE.Group(); this.cockpit = new THREE.Group();
@@ -41,16 +47,24 @@ export class SuvView {
     add(g.glass, glass, this.exterior);
     add(g.snow, snow, this.exterior, true);
     add(g.tail, this.tailMat, this.exterior);
-    add(g.interior, matte, this.cockpit);
     const column = new THREE.Group();
-    column.position.set(0.38, 1.13, 0.31); column.rotation.x = 0.42;
+    column.position.set(0.38, 1.152, 0.305); column.rotation.x = 0.42; column.updateMatrix(); this.column = column;
     this.cockpit.add(column);
-    this.steering = add(g.steering, matte, column);
-    this.needle = add(g.needle, new THREE.MeshBasicMaterial({ vertexColors: true }), this.cockpit);
-    this.needle.position.fromArray(GAUGE.center);
+    const shared = (this.cabinU = { uSunC: { value: new THREE.Vector3(0, 1, 0) } }), inner = cabinMaterial(envMap, shared, new THREE.Matrix4()), wheelMat = cabinMaterial(envMap, shared, (this.wheelLocal = new THREE.Matrix4()));
+    this.shiny.push([inner, 0.75], [wheelMat, 0.75]);
+    add(buildInterior(), inner, this.cockpit);
+    this.steering = add(buildSteeringWheel(), wheelMat, column);
+    // Dikiz aynasının gövdesi: camı sürücüye dönük
+    const shell = new MeshBuilder(); setKind(shell, 'gloss').rbox(MIRROR.w, MIRROR.h, 0.042, 0, 0, 0, 0x14161f, 0.02, 0, 0, 0, 3);
+    const stem = new MeshBuilder(); setKind(stem, 'plastic').tube([0, MIRROR.y + 0.02, MIRROR.z + 0.015], [0, 1.815, 0.42], 0.011, 0x14161f, 8);
+    const body = add(shell.build(), cabinMaterial(envMap, shared, new THREE.Matrix4()), this.cockpit); body.position.set(MIRROR.x, MIRROR.y, MIRROR.z); body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), MIRROR_N); body.updateMatrix(); this.shiny.push([body.material, 0.75]);
+    body.material.onBeforeCompile = ((old) => (s) => { old(s); s.uniforms.uLocal.value = body.matrix; })(body.material.onBeforeCompile);
+    add(stem.build(), inner, this.cockpit);
+    this.mirrors = new Mirrors(this.cockpit, hdr);
+    this.charm = new Charm(this.cockpit, envMap); this.shiny.push([this.charm.mat, 0.9], [this.charm.ring.material, 1]);
 
     const mirror = new THREE.MeshStandardMaterial({ envMap, color: 0xe8ecff, metalness: 1, roughness: 0.04 });
-    add(g.mirrors, mirror, this.root); this.shiny.push([mirror, 1]);
+    add(g.mirrors, mirror, this.exterior); this.shiny.push([mirror, 1]);
     this.live = new Cockpit(this.root, this.cockpit);
 
     this.wheels = new THREE.InstancedMesh(g.wheel, rubber, 4);
@@ -63,7 +77,24 @@ export class SuvView {
     const s = cfg.suspension, sag = (cfg.mass * 9.81) / 4 / s.stiffness;
     this.mountY = cfg.wheel.radius + s.rest - sag;
     this.sites = [[1, cfg.axleFront], [-1, cfg.axleFront], [1, cfg.axleRear], [-1, cfg.axleRear]];
-    this.kmh = 0; this.brake = 0;
+    this.brake = 0; this.rpm = 0;
+    onlyMain(this.root); // aynalar aracın kendisini çizmez
+    this.cockpit.traverse((o) => { if (o.isMesh && !o.material.transparent) o.renderOrder = -2; }); // kabin önce çizilir: arkasında kalan kar boşuna boyanmaz
+  }
+
+  /** Cam: bakış açısına göre güçlenen net çevre yansıması; altta tozlanan kar. */
+  _glass(m) {
+    this._dusty(m); const base = m.onBeforeCompile;
+    m.customProgramCacheKey = () => 'cam';
+    m.onBeforeCompile = (s) => {
+      base(s); s.uniforms.uNight = MOOD.night; s.uniforms.uStorm = MOOD.storm;
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uNight, uStorm;${REFLECT_GLSL}`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{ vec3 V = normalize((vec4(vViewPosition, 0.0) * viewMatrix).xyz), N = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float f = 0.24 + 0.76 * pow(1.0 - clamp(dot(V, N), 0.0, 1.0), 3.0);
+  vec3 R = reflect(-V, N); R.y = R.y * 0.45 + (vOp.y - 1.42) * 1.1 + 0.10; // hafif bombeli cam: altta orman, üstte gökyüzü görünür
+  totalEmissiveRadiance += min(mirrorWorld(normalize(R), uNight, uStorm), vec3(1.6)) * f * (1.0 - gDust); }`);
+    };
+    return m;
   }
 
   /** Yansıma haritası yeniden üretildiğinde bütün parlak malzemelere ver. */
@@ -107,7 +138,8 @@ export class SuvView {
     return p;
   }
 
-  update(st, dt, firstPerson, pixelHeight, fov, snowing, info) {
+  /** head: araçtakilerin hissettiği ivme (HeadMotion) */
+  update(st, dt, firstPerson, pixelHeight, fov, snowing, info, head) {
     const r = this.root, c = this.cfg;
     r.quaternion.set(st[S.QUAT], st[S.QUAT + 1], st[S.QUAT + 2], st[S.QUAT + 3]);
     // Fizik konumu ağırlık merkezidir; model kökü tekerlek altı hizasındadır
@@ -126,14 +158,18 @@ export class SuvView {
     // Kamera camdan geçerken dış kabuk ile kabin yer değiştirir
     const inside = firstPerson > 0.86;
     this.exterior.visible = !inside; this.cockpit.visible = inside;
-    this.live.update(dt, inside, Math.abs(st[S.SPEED]), snowing, info);
+    const v = Math.abs(st[S.SPEED]);
+    this.live.update(dt, inside, v, snowing, info, st[S.GEAR] < 0 ? 'R' : 'D', this.rpm || 800 + (v / 27) * 2800);
     this.steering.rotation.z = st[S.STEER] * 2.4;
-    this.kmh += (Math.abs(st[S.SPEED]) * 3.6 - this.kmh) * Math.min(1, dt * 12);
-    this.needle.rotation.z = GAUGE.angle(Math.min(120, this.kmh));
+    if (inside) {
+      this.steering.updateMatrix(); this.wheelLocal.multiplyMatrices(this.column.matrix, this.steering.matrix);
+      this.cabinU.uSunC.value.set(...SUN_DIR).normalize().applyQuaternion(_q.copy(r.quaternion).invert());
+    }
+    this.charm.update(Math.min(dt, 0.1), r.quaternion, head.ax, head.ay, head.az, v);
     this.brake += ((st[S.BRAKING] ? 1 : 0) - this.brake) * Math.min(1, dt * 14);
     this.tailMat.color.setRGB(1.0, 0.1 + this.brake * 0.22, 0.05 + this.brake * 0.12).multiplyScalar(0.75 + this.brake * 0.6);
     this.dust.value += (Math.min(1, 0.35 + Math.abs(st[S.SPEED]) * 0.06) - this.dust.value) * Math.min(1, dt * (0.02 + 0.06 * st[S.FRESH]));
-    for (const [m, k] of this.shiny) m.envMapIntensity = k * (1 - 0.68 * MOOD.night.value);
+    for (const [m, k] of this.shiny) m.envMapIntensity = k;
     this.hu.brake.value = this.brake;
     this.hu.px.value = pixelHeight / (2 * Math.tan((fov * Math.PI) / 360));
     this.halo.visible = !inside;

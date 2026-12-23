@@ -151,63 +151,9 @@ function buildWheel() {
   return b.build(40);
 }
 
-// --- Sürücü kabini (yalnızca birinci şahıs kamerasında çizilir) -----------------
-export const GAUGE = { angle: (kmh) => ((kmh - 60) / 60) * 2.1, center: [0.38, 1.2, 0.482] };
-
-function buildInterior() {
-  const b = new MeshBuilder();
-  b.rbox(1.62, 0.26, 0.42, 0, 1.03, 0.72, C.dark, 0.1, 0, 0, 0, 3);
-  b.rbox(1.58, 0.07, 0.03, 0, 1.0, 0.505, C.red, 0.03);
-  b.rbox(0.46, 0.2, 0.22, 0.38, 1.18, 0.61, C.black, 0.09, 0, 0, 0, 3);
-  b.rbox(0.36, 0.21, 0.07, -0.08, 1.16, 0.55, C.black, 0.05, -0.15, 0, 0, 3);
-  b.rbox(0.3, 0.155, 0.012, -0.08, 1.158, 0.512, 0x1d2b57, 0.005, -0.15);
-  for (const x of [-0.66, -0.44, 0.7]) { b.add(new THREE.TorusGeometry(0.06, 0.014, 6, 16), C.silver, { p: [x, 1.08, 0.505] }, true); b.add(new THREE.CylinderGeometry(0.055, 0.055, 0.02, 16), C.black, { p: [x, 1.08, 0.51], r: [Math.PI / 2, 0, 0] }); }
-  // Kadran 0-120 km/s
-  b.add(new THREE.CylinderGeometry(0.082, 0.082, 0.02, 28), 0x10142a, { p: [0.38, 1.2, 0.497], r: [Math.PI / 2, 0, 0] });
-  b.add(new THREE.TorusGeometry(0.083, 0.008, 6, 28), C.silver, { p: [0.38, 1.2, 0.488] }, true);
-  for (let i = 0; i <= 6; i++) { const a = GAUGE.angle(i * 20); b.box(0.006, 0.018, 0.004, 0.38 - Math.sin(a) * 0.065, 1.2 + Math.cos(a) * 0.065, 0.485, i > 4 ? 0xff5b52 : 0xffffff, 0, 0, a); }
-  // Havalandırma, düğme sırası, gösterge dikişi, tutamak
-  for (const x of [-0.66, -0.44, 0.7]) for (let i = -2; i <= 2; i++) b.box(0.094, 0.006, 0.01, x, 1.08 + i * 0.019, 0.497, C.grey, 0.5);
-  for (let i = 0; i < 5; i++) { b.rbox(0.042, 0.03, 0.02, -0.175 + i * 0.048, 1.035, 0.497, C.black, 0.008); b.rbox(0.018, 0.004, 0.004, -0.175 + i * 0.048, 1.04, 0.486, i === 1 ? 0xffb526 : 0x9fb6ff, 0.001); }
-  for (const x of [-0.21, 0.05]) { b.add(new THREE.CylinderGeometry(0.02, 0.023, 0.03, 16), C.silver, { p: [x, 0.985, 0.485], r: [Math.PI / 2, 0, 0] }); }
-  for (let i = 0; i < 46; i++) b.box(0.016, 0.004, 0.004, -0.75 + i * 0.0333, 1.112, 0.515 + 0.0, 0xe9d6bc);
-  b.tube([-0.7, 1.13, 0.5], [-0.36, 1.13, 0.5], 0.016, C.black, 8);
-  b.add(new THREE.TorusGeometry(0.03, 0.007, 6, 16), C.orange, { p: [0.03, 1.62, 0.37], s: [1, 1.3, 1] }, true); b.tube([0.03, 1.7, 0.37], [0.03, 1.655, 0.37], 0.003, C.black, 4);
-  // Kapılar, sütunlar, tavan
-  for (const s of [1, -1]) {
-    b.rbox(0.14, 0.66, 2.9, s * 0.83, 0.86, -0.5, C.redDark, 0.06);
-    b.rbox(0.18, 0.09, 2.9, s * 0.82, 1.17, -0.5, C.dark, 0.044);
-    b.rbox(0.07, 0.07, 0.7, s * 0.73, 1.0, -0.1, C.black, 0.03);
-    b.tube([s * 0.79, 1.12, 0.94], [s * 0.7, 1.84, 0.42], 0.045, C.white, 10);
-    b.tube([s * 0.79, 1.15, -0.2], [s * 0.72, 1.82, -0.2], 0.055, C.white, 10);
-    b.rbox(0.1, 0.09, 2.6, s * 0.7, 1.82, -0.85, C.white, 0.044);
-  }
-  b.rbox(1.5, 0.08, 2.6, 0, 1.87, -0.85, 0xd8cfd2, 0.038);
-  b.tube([-0.7, 1.835, 0.42], [0.7, 1.835, 0.42], 0.045, C.white, 10);
-  b.rbox(1.66, 0.06, 0.14, 0, 1.135, 0.96, C.black, 0.028);
-  b.box(1.6, 0.05, 1.9, 0, 0.6, 0, C.black);
-  b.rbox(0.26, 0.3, 0.9, 0, 0.75, 0.15, C.dark, 0.08);
-  b.tube([0, 0.86, 0.26], [0, 1.0, 0.2], 0.014, C.silver); b.add(new THREE.SphereGeometry(0.036, 10, 8), C.black, { p: [0, 1.02, 0.195] }, true);
-  for (const x of [0.4, -0.4]) { b.rbox(0.5, 0.18, 0.52, x, 0.78, -0.22, C.tan, 0.08, 0, 0, 0, 3); b.rbox(0.48, 0.62, 0.16, x, 1.1, -0.54, C.tan, 0.075, -0.16, 0, 0, 3); }
-  b.tube([0, 1.82, 0.4], [0, 1.74, 0.37], 0.012, C.black, 6);
-  b.rbox(0.27, 0.085, 0.045, 0, 1.71, 0.36, C.black, 0.022, 0, 0, 0, 3);
-  return b.build();
-}
-
-function buildSteeringWheel() {
-  const b = new MeshBuilder();
-  b.add(new THREE.TorusGeometry(0.18, 0.02, 10, 36), C.black, {}, true);
-  b.add(new THREE.SphereGeometry(0.062, 16, 8), C.dark, { s: [1, 1, 0.45] }, true);
-  b.add(new THREE.SphereGeometry(0.03, 12, 6), C.red, { p: [0, 0, -0.022], s: [1, 1, 0.4] }, true);
-  for (const a of [0, Math.PI, Math.PI * 1.5]) b.tube([Math.cos(a) * 0.05, Math.sin(a) * 0.05, 0], [Math.cos(a) * 0.17, Math.sin(a) * 0.17, 0], 0.014, C.silver, 8);
-  b.rbox(0.035, 0.045, 0.046, 0, 0.18, 0, C.red, 0.018);
-  return b.build();
-}
-
 function buildMirrors() {
   const b = new MeshBuilder();
   for (const s of [1, -1]) b.rbox(0.15, 0.19, 0.01, s * 1.08, 1.35, 0.597, 0xffffff, 0.004);
-  b.rbox(0.24, 0.064, 0.004, 0, 1.71, 0.335, 0xffffff, 0.002);
   return b.build();
 }
 
@@ -223,8 +169,7 @@ export function buildSuv() {
   return {
     hull: sdfGeometry(hull, [-1.15, 0.3, -2.6], [1.15, 2.6, 2.4], 0.15),
     front: f.build(), rear: b.build(), glass: g.build(), snow: s.build(), wheel: buildWheel(),
-    interior: buildInterior(), steering: buildSteeringWheel(), mirrors: buildMirrors(), lamps: lamps.build(),
+    mirrors: buildMirrors(), lamps: lamps.build(),
     tail: lens([1, -1].flatMap((k) => [[k * 0.72, 0.985, -2.135, 0.14, 0.13, 0.05, 0xffffff, 0.024], [k * 0.72, 0.845, -2.13, 0.14, 0.09, 0.05, 0xd8b0a0, 0.024]])),
-    needle: new MeshBuilder().box(0.007, 0.062, 0.003, 0, 0.024, 0, 0xff5b52).build(),
   };
 }

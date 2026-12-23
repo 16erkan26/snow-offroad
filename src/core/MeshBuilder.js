@@ -5,10 +5,10 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 const _c = new THREE.Color(), _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
-const _p = new THREE.Vector3(), _s = new THREE.Vector3();
+const _p = new THREE.Vector3(), _s = new THREE.Vector3(), _g = new THREE.Vector3();
 
 export class MeshBuilder {
-  constructor() { this.pos = []; this.nor = []; this.col = []; }
+  constructor() { this.pos = []; this.nor = []; this.col = []; this.grain = []; this.kind = 0; }
 
   /**
    * color: hex ya da (nokta, normal) => hex; yumuşak parçalarda köşe başına değerlendirilir
@@ -17,6 +17,10 @@ export class MeshBuilder {
   add(geometry, color, t = {}, smooth = false) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
     _m.compose(_p.fromArray(t.p || [0, 0, 0]), _q.setFromEuler(_e.fromArray(t.r || [0, 0, 0])), _s.fromArray(t.s || [1, 1, 1]));
+    // Ahşap damarı parçanın uzun ekseni boyunca akar
+    if (geometry.userData.grain) _g.copy(geometry.userData.grain);
+    else { g.computeBoundingBox(); g.boundingBox.getSize(_g).multiply(_s); const m = Math.max(_g.x, _g.y, _g.z); _g.set(_g.x === m && _g.y < m ? 1 : 0, _g.y === m ? 1 : 0, _g.z === m && _g.y < m && _g.x < m ? 1 : 0).applyQuaternion(_q); }
+    const gx = Math.round(_g.x * 127), gy = Math.round(_g.y * 127), gz = Math.round(_g.z * 127);
     g.applyMatrix4(_m);
     const p = g.attributes.position.array, n = g.attributes.normal?.array;
     for (let i = 0; i < p.length; i += 9) {
@@ -36,7 +40,7 @@ export class MeshBuilder {
         this.pos.push(p[i + k], p[i + k + 1], p[i + k + 2]);
         if (smooth && n) this.nor.push(n[i + k], n[i + k + 1], n[i + k + 2]);
         else this.nor.push(_n.x, _n.y, _n.z);
-        this.col.push(_c.r, _c.g, _c.b);
+        this.col.push(_c.r, _c.g, _c.b); this.grain.push(gx, gy, gz, this.kind);
       }
     }
     return this;
@@ -55,7 +59,7 @@ export class MeshBuilder {
   tube(p, q, r, color, seg = 8) {
     const a = new THREE.Vector3(...p), c = new THREE.Vector3(...q), d = c.clone().sub(a), l = d.length();
     const g = new THREE.CapsuleGeometry(r, l, 2, seg).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
-    a.add(c).multiplyScalar(0.5);
+    a.add(c).multiplyScalar(0.5); g.userData.grain = d;
     return this.add(g, color, { p: a.toArray() }, true);
   }
 
@@ -65,6 +69,7 @@ export class MeshBuilder {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('grain', new THREE.BufferAttribute(new Int8Array(this.grain), 4, true));
     g.computeBoundingSphere();
     return g;
   }

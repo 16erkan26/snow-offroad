@@ -1,14 +1,22 @@
-# Snow Off-Road v7 – kod incelemesi ve hata düzeltmeleri
+# Snow Off-Road v11 – gerçek araç içi, çalışan aynalar
 
 **Oyna:** https://16erkan26.github.io/snow-offroad/
 
-`index.html` oynanan sürümdür (v7); `src/` içindeki kaynaklardan üretilir. Bulgular ve açık işler: `ANALIZ_v7.md`.
+`index.html` oynanan sürümdür (v11); `src/` içindeki kaynaklardan üretilir. Bulgular ve açık işler: `ANALIZ_v7.md`.
+
+v11 yenilikleri: kabin `Interior.js` ile baştan modellendi (deri, kumaş, krom; güneş yalnız camlardan girer). `Mirrors.js` arkaya bakan tek kamerayla dikiz ve yan aynaları besler; aynaya özel hafif modeller `core/layers.js` katmanlarıyla ayrılır. `Charm.js` aynaya asılı kalbi gerçek sarkaç olarak hesaplar (yazı: dosyadaki `TEXT`). Kameralar: takip, sürücü, kaput (C); görüş açısı dar, normal, geniş (V). Grafik modu duraklatma menüsündedir ve saklanır.
+
+v10 yenilikleri: kaplamalar Poly Haven'dan (CC0, `assets/kaplama/KAYNAK.txt`); `tools/textures.py` onları `src/world/textureData.js` dosyasına gömer, `textures.js` oyunda çözer. Kaya duvarı `TerrainMesh.js` (`kaya`), modeller `detail.js`, damar yönü `MeshBuilder` `grain`. Deneme: `node tests/saglam.mjs kaplama`.
+
+v9 yenilikleri: `snowType` (`noise.js`) ekrandaki kar yamalarını fiziğe okutur; `SnowField.surfaceAt` ve `setWeather` tutuşu, kar örtüsünü, rüzgârı ve izlerin kapanmasını yönetir; ayarlar `config.js` içindeki `SNOW` bölümünde (`grip*`, `sinkSpread`, `gust`). En kötü havada takılma taraması: `TIPI=1 node tests/stuck.mjs 200`.
+
+v8 yenilikleri: derinlikten hesaplanan temas gölgesi (`PostFX.js`, orta ve yüksek kalite), çevreyi yansıtan camlar (`SuvView.js`), damarlı ve ışık geçiren buz (`WorldView.js`), rüzgârın sertleştirdiği kar yamaları (`TerrainMesh.js`), geceye ve havaya göre yenilenen yansıma haritası (`Environment.js`).
 
 | Komut | İşlev |
 |---|---|
 | `npm install` | Three.js 0.187.0 ve esbuild |
 | `npm run dev` | http://localhost:5173 – modülleri derlemeden çalıştırır |
-| `npm run build` | `dist/SNOW_OFFROAD_v7.html` (tek dosya) |
+| `npm run build` | `dist/SNOW_OFFROAD_v11.html` (tek dosya) |
 | `npm test` | Tarayıcısız fizik, dünya ve akış testleri (12 km otomatik sürüş dahil) |
 | `npm run test:stuck` | 400 rastgele çarpmadan sonra aracın kurtulabildiğini dener |
 | `node tests/browser.mjs desktop\|phone\|portrait` | Uçtan uca tarayıcı testi (Playwright gerekir) |
@@ -38,7 +46,7 @@ src/
     noise, detail      ortak gürültü dokuları ve yakın yüzey ayrıntısı (tane, damar, parıltı)
   audio/               buffers (motor, marş, rüzgâr kodla), snowSamples (gerçek kar kaydı, CC0; tools/samples.mjs üretir), Sound (karışım), SoundHost (tarayıcı kuralları)
   terrain/             Heightfield (araçla kayan pencere, parça parça üretim), TerrainMesh
-  vehicle/             SuvModel, SuvView, Cockpit (silecek, cama konan kar, yol ekranı)
+  vehicle/             SuvModel, SuvView, Interior (kabin), Mirrors, Charm (asılı kalp), Cockpit (silecek, cama konan kar, göstergeler, yol ekranı)
   camera/              CameraRig (takip/sürücü, etrafa bakış), HeadMotion (savrulma)
   input/
   ui/                  Hud, Photo (fotoğraf modu), Journal (yol günlüğü), markup, style

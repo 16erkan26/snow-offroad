@@ -7,9 +7,9 @@ import { Vehicle } from './Vehicle.js';
 /** Anlık görüntü yerleşimi */
 export const S = {
   POS: 0, QUAT: 3, VEL: 7, SPEED: 10, STEER: 11, GEAR: 12, THROTTLE: 13, BRAKING: 14, UP: 15,
-  SINK: 36, FRESH: 37,
+  SINK: 36, FRESH: 37, LOOSE: 38,
   WHEEL: 16, WHEEL_STRIDE: 5, // [süspansiyon boyu, direksiyon açısı, dönme açısı, temas, kayma]
-  SIZE: 16 + 4 * 5 + 2,
+  SIZE: 16 + 4 * 5 + 3,
 };
 
 export class PhysicsRunner {
@@ -70,7 +70,7 @@ export class PhysicsRunner {
     o[7] = b.v.x; o[8] = b.v.y; o[9] = b.v.z;
     o[S.SPEED] = v.speed; o[S.STEER] = v.steer; o[S.GEAR] = v.gear;
     o[S.THROTTLE] = v.throttleOut; o[S.BRAKING] = v.braking ? 1 : 0; o[S.UP] = v.upY;
-    o[S.SINK] = v.sink; o[S.FRESH] = v.fresh;
+    o[S.SINK] = v.sink; o[S.FRESH] = v.fresh; o[S.LOOSE] = v.loose;
     v.wheels.forEach((w, i) => {
       const k = S.WHEEL + i * S.WHEEL_STRIDE;
       o[k] = w.length; o[k + 1] = w.angle; o[k + 2] = w.spin; o[k + 3] = w.contact ? 1 : 0; o[k + 4] = w.slip;

@@ -42,6 +42,26 @@ vec3 skyColor(vec3 d, float nt){
   return c + mix(vec3(1.0, 0.5, 0.2), vec3(0.3, 0.42, 0.7), nt) * (pow(s, 14.0) * 0.3 + pow(s, 130.0) * 0.9) * (1.0 - 0.45 * nt);
 }`;
 
+/** Parlak yüzeylerde (cam, buz) çevrenin yansıması: gökyüzü, ufukta ağaç silüeti, karlı zemin. Doku gerektirmez.
+ *  Sis parçasıyla ad çakışmasın diye gökyüzü fonksiyonları ayrı adla eklenir. */
+export const REFLECT_GLSL = `
+#define horizonColor horizonColorR
+#define veil veilR
+#define SUN SUN_R
+#define skyColor skyColorR
+${SKY_GLSL}
+vec3 mirrorWorld(vec3 R, float nt, float st){
+  float a = atan(R.x, R.z), tl = 0.045 + 0.035 * sin(a * 23.0) * sin(a * 11.0 + 1.0) + 0.03 * abs(sin(a * 57.0));
+  vec3 c = mix(skyColor(R, nt), veil(horizonColor(R, nt), nt, st), smoothstep(0.0, 0.8, st));
+  c = mix(c, mix(vec3(0.10, 0.12, 0.25), vec3(0.02, 0.03, 0.08), nt), smoothstep(tl + 0.012, tl - 0.012, R.y) * (1.0 - 0.6 * st));
+  return mix(c, mix(vec3(0.50, 0.50, 0.80), vec3(0.07, 0.10, 0.24), nt), smoothstep(0.0, -0.10, R.y));
+}
+#undef horizonColor
+#undef veil
+#undef SUN
+#undef skyColor
+`;
+
 export function horizonJS(dx, dz, out) {
   const l = Math.hypot(dx, dz) || 1, s = Math.max(0, (dx * SUN_XZ[0] + dz * SUN_XZ[1]) / l);
   const t = Math.min(1, Math.max(0, (s - 0.1) / 0.7)), a = new THREE.Color(PAL.pink), b = new THREE.Color(PAL.warm);

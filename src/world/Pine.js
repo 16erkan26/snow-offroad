@@ -11,8 +11,8 @@ const PINE = new THREE.Color(PAL.pine), DARK = new THREE.Color(PAL.pineDark), TI
 export function pineGeometry({ seed, tiers, width, height }, lod) {
   const r = mulberry32(seed), b = new MeshBuilder();
   b.soft = true; // renk geçişleri de yumuşak
-  if (lod === 3) { far(b, { seed, tiers, width, height }); return b.build(75); }
-  branches(b, r, { seed, tiers, width, height }, lod); return b.build(lod ? 70 : 62);
+  if (lod === 3) far(b, { seed, tiers, width, height }); else branches(b, r, { seed, tiers, width, height }, lod);
+  return b.build(lod === 3 ? 75 : lod ? 70 : 62).deleteAttribute('grain'); // ağaçta ahşap kaplaması yok
 }
 
 /** Dal halkaları. Bütün ayrıntı düzeyleri aynı halkaları kullanır: uzaktaki ağaç yaklaşınca şekil değiştirmez. */

@@ -21,7 +21,8 @@ export class Input {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (drive.has(e.code)) { this.keys.add(e.code); if (this.enabled) e.preventDefault(); this.handlers.keyboard?.(); return; }
       if (e.repeat) return;
-      if (e.code === 'KeyC' || e.code === 'KeyV') this.handlers.camera?.();
+      if (e.code === 'KeyC') this.handlers.camera?.();
+      if (e.code === 'KeyV') this.handlers.fov?.();
       if (e.code === 'KeyF') this.handlers.photo?.();
       if (e.code === 'KeyR') this.handlers.reset?.();
       if (e.code === 'Escape' || e.code === 'KeyP') this.handlers.pause?.();

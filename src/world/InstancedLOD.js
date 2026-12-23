@@ -2,6 +2,7 @@
 // Düzey sınırında örnek iki düzeyde birden çizilir ve biri diğerine erir: model bir anda değişmez.
 // Örnekler dünya dilimleri hâlinde eklenip çıkarılır.
 import * as THREE from 'three';
+import { LAYER } from '../core/layers.js';
 
 const _f = new THREE.Frustum(), _pm = new THREE.Matrix4(), _s = new THREE.Sphere();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _c = new THREE.Color(), _p = new THREE.Vector3(), _k = new THREE.Vector3();
@@ -10,7 +11,8 @@ const ORIGIN = 1024; // örnek matrisleri buraya göre yazılır: çok uzakta da
 
 export class InstancedLOD {
   /** levels: [{geometry, max, cast}] artan uzaklık. */
-  constructor(scene, material, levels, radius, fade) {
+  constructor(scene, material, levels, radius, fade, layer = LAYER.MAIN) {
+    this.layer = layer;
     Object.assign(this, { scene, material, radius, fade, levels: levels.filter((l) => l.max > 0) });
     this.scale = 1; this.slabs = new Map();
     this.far = Math.max(...this.levels.map((l) => l.max));
@@ -26,9 +28,16 @@ export class InstancedLOD {
     im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
     im.frustumCulled = false; im.matrixAutoUpdate = false; im.matrixWorldAutoUpdate = false;
     im.castShadow = !!l.cast; im.receiveShadow = !!l.cast;
-    im.count = 0; im.visible = false; im.cap = cap;
+    im.count = 0; im.visible = false; im.cap = cap; im.layers.set(this.layer);
     this.scene.add(im);
     return im;
+  }
+
+  /** Aynalar için aynı örneklerin hafif modellerle çizilen ikizi. */
+  twin() {
+    const L = this.levels, n = L.length, a = L[Math.min(2, n - 1)], b = L[n - 1], far = Math.min(260, b.max);
+    const t = new InstancedLOD(this.scene, this.material, a === b ? [{ geometry: b.geometry, max: far }] : [{ geometry: a.geometry, max: Math.min(45, far) }, { geometry: b.geometry, max: far }], this.radius, undefined, LAYER.MIRROR);
+    t.slabs = this.slabs; return t;
   }
 
   /** items: [{x,y,z,rx,ry,rz,s,sy,sz,tint}] */

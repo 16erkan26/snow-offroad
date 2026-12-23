@@ -74,7 +74,11 @@ await release('brake');
 
 await tap('#cam'); await until(() => __game.rig.blend === 1);
 const inside = await page.evaluate(() => { const g = __game, p = g.suv.root.worldToLocal(g.camera.position.clone()); return p.toArray(); });
-ok('birinci şahıs: kamera sürücü gözünde', Math.hypot(inside[0] - 0.38, inside[1] - 1.52, inside[2] + 0.2) < 0.05);
+ok('birinci şahıs: kamera sürücü gözünde', Math.hypot(inside[0] - (view[1] > view[0] ? 0.23 : 0.38), inside[1] - 1.52, inside[2] + (view[1] > view[0] ? 0.44 : 0.2)) < 0.05);
+ok('dikiz aynası ve kalp ekranda', await page.evaluate(() => { const g = __game, c = g.camera, V = c.position.constructor; return [g.suv.charm.heart, null].every((h) => { const p = h ? h.getWorldPosition(new V()) : g.suv.root.localToWorld(new V(0, 1.69, 0.345)); p.project(c); return Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.95 && p.z < 1; }); }));
+ok('kabin görünür, dış gövde gizlenir, ayna çiziliyor', await page.evaluate(() => { const s = __game.suv; return s.cockpit.visible && !s.exterior.visible && s.mirrors.n > 0; }));
+await tap('#cam'); await until(() => __game.rig.hood === 1);
+ok('kaput kamerası: kabin kapanır, dış gövde açılır', await page.evaluate(() => { const g = __game, p = g.suv.root.worldToLocal(g.camera.position.clone()); return p.z > 0.8 && Math.abs(p.x) < 0.1 && !g.suv.cockpit.visible && g.suv.exterior.visible; }));
 if (view[2]) await tap('#cam'); else await page.keyboard.press('c');
 await until(() => __game.rig.blend === 0); ok('üçüncü şahsa geri döner', true);
 
@@ -107,12 +111,30 @@ const p0 = (await st()).t; await page.waitForTimeout(400);
 ok('sürüm ve FPS yalnızca duraklatınca görünür', await page.locator('#info').isVisible());
 ok('duraklatınca oyun donar', (await st()).t === p0 && await page.locator('#paused').isVisible());
 await tap('#music'); ok('Müzik düğmesi kapatır ve saklar', await page.evaluate(() => document.getElementById('music').getAttribute('aria-checked') === 'false' && JSON.parse(localStorage.getItem('snow-offroad-ses')).music === false));
-await tap('#resume'); await until((t) => __game.time > t, p0); ok('Devam et oyunu sürdürür', !(await page.locator('#paused').isVisible()));
+// Grafik modu ve görüş açısı: hemen uygulanır ve saklanır
+{ const q = () => page.evaluate(() => { const g = __game; return { l: g.quality.name, k: g.quality.locked, m: g.suv.mirrors.w, s: g.env.sun.shadow.mapSize.x, v: JSON.parse(localStorage.getItem('snow-offroad-goruntu')) }; });
+  await tap('#gfx [data-v=high]'); const h = await q(); await tap('#gfx [data-v=low]'); const l = await q();
+  ok(`grafik modu: yüksek (ayna ${h.m}, gölge ${h.s}), düşük (ayna ${l.m}, gölge ${l.s})`, h.l === 'high' && l.l === 'low' && h.k && l.k && h.m > l.m && h.s > l.s && l.v.gfx === 'low' && await page.locator('#gfx [data-v=low]').getAttribute('aria-checked') === 'true');
+  await tap('#gfx [data-v=auto]'); ok('otomatik mod kilidi açar', !(await q()).k); await tap('#gfx [data-v=low]'); await small();
+  await tap('#fov [data-v=genis]'); }
+const f0 = await page.evaluate(() => __game.camera.fov);
+await tap('#resume'); await until((t) => __game.time > t, p0); await until((f) => __game.camera.fov > f + 9, f0); ok('geniş görüş açısına kayarak geçer', await page.evaluate(() => __game.look.fov === 'genis')); ok('Devam et oyunu sürdürür', !(await page.locator('#paused').isVisible()));
 await page.evaluate(() => { __game.quality.pixelRatio = () => 1; __game.resize(true); });
 const px = await page.evaluate(() => { const g = __game; g.draw(); const gl = g.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); const s = new Set(); for (let i = 0; i < d.length; i += 1604) s.add((d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3); return s.size; });
 ok(`ekran boş değil (${px} farklı renk)`, px > 40);
 }
 if (part !== 'surus') {
+// Kalp: ivmeyle savrulur, ip boyu değişmez, durunca durulur. Ayna: arkadaki dünyayı gösterir, sol-sağ doğru.
+{ const c = await page.evaluate(() => { const g = __game, ch = g.suv.charm, q = g.suv.root.quaternion.clone().identity(), L = ch.p.length(), o = {}; ch.reset(); for (let i = 0; i < 20; i++) ch.update(1 / 60, q, 4, 0, 0, 0); o.side = ch.p.x / L; ch.reset(); for (let i = 0; i < 20; i++) ch.update(1 / 60, q, 0, 0, -6, 0); o.brake = ch.p.z / L; let bad = 0; for (let i = 0; i < 900; i++) { ch.update(1 / 60, q, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 28, (Math.random() - 0.5) * 18, 20); if (!(Math.abs(ch.p.length() - L) < 1e-4)) bad++; } o.bad = bad; for (let i = 0; i < 400; i++) ch.update(1 / 60, q, 0, 0, 0, 0); o.rest = Math.hypot(ch.p.x, ch.p.z) / L; return o; });
+  ok(`kalp: sola ivmede sağa ${(-c.side).toFixed(2)}, frende öne ${c.brake.toFixed(2)}, durunca ${c.rest.toFixed(3)}`, c.side < -0.25 && c.brake > 0.25 && c.bad === 0 && c.rest < 0.05);
+  const m = await page.evaluate(() => { const g = __game, r = g.renderer, m = g.suv.mirrors, w = m.rt.width, h = m.rt.height, B = g.suv.root.position.constructor, G = g.suv.root; g.placeOnRoad(300); g.rig.mode = 1; g.rig.blend = 1; g.rig.snap(); g.tick(1 / 60, true); g.tick(1 / 60, true);
+    const rd = () => { m.n = 0; g.draw(); const f = new Uint16Array(w * h * 4); r.readRenderTargetPixels(m.rt, 0, 0, w, h, f); return f; };
+    rd(); // ışınlanınca ilk ayna karesi önceki yerin gölgesini taşır
+    const a = rd(), set = new Set(); for (let i = 0; i < a.length; i += 44) set.add((a[i] >> 7) << 14 | (a[i + 1] >> 7) << 7 | a[i + 2] >> 7);
+    // Aracın solunun arkasına bir işaret konur: arkaya bakan kameranın görüntüsünde sağ yarıya düşer
+    const mk = g.suv.charm.heart.clone(); mk.material = g.suv.live.needles[0].material; mk.layers.set(0); mk.scale.setScalar(16); mk.position.copy(new B(4, 0.6, -14)).applyQuaternion(G.quaternion).add(G.position); g.scene.add(mk); const b = rd(); g.scene.remove(mk); let L = 0, R = 0; for (let i = 0; i < b.length; i += 4) if (Math.abs(b[i] - a[i]) > 400) ((i / 4) % w < w / 2 ? L++ : R++);
+    g.rig.mode = 0; g.rig.blend = 0; g.rig.snap(); g.tick(1 / 60, true); return { colors: set.size, L, R }; });
+  ok(`aynada dünya var (${m.colors} renk), soldaki cisim doğru yarıda (${m.L}/${m.R})`, m.colors > 60 && m.R > 30 && m.L === 0); }
 // Yaban hayatı ve hava
 const wild = await page.evaluate(() => { const g = __game; g.placeOnRoad(40); g.tick(1 / 60); const k = {}; for (const p of g.fauna.sim.packs.values()) if (p) k[p.kind] = (k[p.kind] || 0) + p.animals.length; return { k, drawn: Object.values(g.fauna.sets).reduce((n, m) => n + m.count, 0) }; });
 ok(`yol kenarında hayvanlar var: ${JSON.stringify(wild.k)}`, wild.k.geyik > 0 && wild.k.kus > 0 && wild.k.tilki > 0 && wild.drawn >= 10);

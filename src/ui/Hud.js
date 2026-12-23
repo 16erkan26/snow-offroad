@@ -20,7 +20,7 @@ export class Hud {
     document.body.classList.toggle('keys', !on);
     $('help').innerHTML = on
       ? 'Solda direksiyon, sağda gaz ve fren.<br>Durunca frene basılı tut: geri vites.<br>Etrafa bakmak için ekranı kaydır.'
-      : '<kbd>W</kbd> gaz &nbsp;<kbd>S</kbd> fren / geri &nbsp;<kbd>A</kbd> <kbd>D</kbd> direksiyon<br><kbd>C</kbd> kamera &nbsp;<kbd>R</kbd> aracı düzelt &nbsp;<kbd>P</kbd> duraklat &nbsp;<kbd>F</kbd> fotoğraf<br>Etrafa bakmak için fareyle sürükle.';
+      : '<kbd>W</kbd> gaz &nbsp;<kbd>S</kbd> fren / geri &nbsp;<kbd>A</kbd> <kbd>D</kbd> direksiyon<br><kbd>C</kbd> kamera &nbsp;<kbd>V</kbd> görüş açısı &nbsp;<kbd>R</kbd> aracı düzelt &nbsp;<kbd>P</kbd> duraklat &nbsp;<kbd>F</kbd> fotoğraf<br>Etrafa bakmak için fareyle sürükle.';
   }
 
   /** Kayıtlı yolculuk varsa (metre) menü kaldığı yerden devam önerir. */
@@ -44,7 +44,11 @@ export class Hud {
     const m = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), c = m(m([172, 176, 225], [72, 92, 166], night), m([50, 42, 63], [20, 20, 41], night), inside).map((v) => Math.round(v / 3) * 3).join();
     if (this.last.edge !== c) { this.last.edge = c; document.documentElement.style.backgroundColor = document.body.style.backgroundColor = `rgb(${c})`; }
   }
-  camera(mode) { $('cam').setAttribute('aria-label', mode ? 'Takip kamerasına geç' : 'Sürücü kamerasına geç'); }
+  camera(mode) { $('cam').setAttribute('aria-label', ['Sürücü kamerasına geç', 'Kaput kamerasına geç', 'Takip kamerasına geç'][mode]); this.toast(['Takip kamerası', 'Sürücü kamerası', 'Kaput kamerası'][mode]); }
+  /** Üstte kısa süre görünen bilgi. */
+  toast(text) { const e = $('toast'); e.textContent = text; e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); }
+  /** Seçenek grubunda seçili düğmeyi işaretler. */
+  choose(id, value) { for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-checked', b.dataset.v === value); }
   pref(id, on) { $(id).setAttribute('aria-checked', on); }
   pause(on) { $('paused').hidden = !on; document.body.classList.toggle('held', on); }
 

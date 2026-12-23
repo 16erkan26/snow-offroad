@@ -1,0 +1,6 @@
+Kaplamalar: Poly Haven (https://polyhaven.com), lisans CC0 1.0 (serbest kullanım, kaynak gösterme zorunlu değil)
+
+Rock Face 03   https://polyhaven.com/a/rock_face_03   Hazırlayan: Dario Barresi, Rico Cilliers
+Rough Wood     https://polyhaven.com/a/rough_wood   Hazırlayan: Rob Tuytel
+
+Oyunda: tools/textures.py yalnızca çatlak, damar ve kabartmayı gri tonlu 512 piksel olarak alır; renk oyunun kendi paletinden gelir.

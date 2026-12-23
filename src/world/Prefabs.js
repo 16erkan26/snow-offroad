@@ -16,7 +16,7 @@ const WOODS = [PAL.wood, 0x7d5038, 0x966549];
 /** Yumuşak kar öbeği: basık küre. */
 const blob = (b, x, y, z, sx, sy, sz, seg = 10) => b.add(new THREE.SphereGeometry(1, seg, Math.max(5, seg >> 1)), shadeSnow, { p: [x, y, z], s: [sx, sy, sz] }, true);
 /** Kare kesitli, eğik kalas. */
-const beam = (b, p, q, w, h, c) => { const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l = Math.hypot(...d); return b.add(new THREE.BoxGeometry(w, h, l).rotateX(-Math.asin(d[1] / l)).rotateY(Math.atan2(d[0], d[2])), c, { p: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2] }); };
+const beam = (b, p, q, w, h, c) => { const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l = Math.hypot(...d); const g = new THREE.BoxGeometry(w, h, l).rotateX(-Math.asin(d[1] / l)).rotateY(Math.atan2(d[0], d[2])); g.userData.grain = new THREE.Vector3(d[0] / l, d[1] / l, d[2] / l); return b.add(g, c, { p: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2] }); };
 
 function cabin() {
   const b = new MeshBuilder(), g = new MeshBuilder();

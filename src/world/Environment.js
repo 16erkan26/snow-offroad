@@ -35,14 +35,17 @@ export class Environment {
     this._u = new THREE.Vector3().crossVectors(this.sunDir, this._r);
   }
 
-  /** Araç boyası için gökyüzünden üretilen küçük yansıma haritası. Yalnızca ekran kartında yaşar: bağlam kaybından sonra yeniden çizilmelidir. */
-  reflect(renderer) {
-    const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene(), dome = this._sky(true);
-    es.add(dome);
-    this.envMap = pm.fromScene(es, 0.02, 0.1, 100).texture; // eskisi silinmez: ya yoktur ya da kaybolan bağlamla birlikte gitmiştir
-    pm.dispose(); dome.geometry.dispose(); dome.material.dispose();
-    return this.envMap;
+  /** Araç boyası için gökyüzünden üretilen küçük yansıma haritası. Yalnızca ekran kartında yaşar: bağlam kaybından sonra fresh ile sıfırdan kurulur. */
+  reflect(renderer, fresh = false) {
+    if (fresh) this.pm = this.envRT = null; // eski nesneler kaybolan bağlamla birlikte gitti
+    if (!this.pm) { this.pm = new THREE.PMREMGenerator(renderer); this.envScene = new THREE.Scene(); this.envScene.add(this._sky(true)); }
+    const old = this.envRT;
+    this.small.uNight.value = this.envNight = MOOD.night.value; this.small.uStorm.value = this.envStorm = MOOD.storm.value;
+    this.envRT = this.pm.fromScene(this.envScene, 0.02, 0.1, 100); old?.dispose();
+    return (this.envMap = this.envRT.texture);
   }
+  /** Gün batımı, gece ve tipi arasında yansıma haritası eskidiyse true. */
+  get stale() { return Math.abs(MOOD.night.value - this.envNight) > 0.12 || Math.abs(MOOD.storm.value - this.envStorm) > 0.2; }
 
   setShadowSize(n) {
     const s = this.sun.shadow;
@@ -122,6 +125,7 @@ export class Environment {
           #include <colorspace_fragment>
         }`,
     });
+    if (small) this.small = m.uniforms;
     const o = new THREE.Mesh(new THREE.IcosahedronGeometry(small ? 50 : 4200, small ? 2 : 3), m);
     o.frustumCulled = false;
     o.renderOrder = 5; // en son çiz: arazi arkasındaki pikseller boyanmaz

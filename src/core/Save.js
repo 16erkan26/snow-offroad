@@ -22,6 +22,13 @@ export function saveBook(b) {
   try { const k = Object.keys(b.pics); for (const q of k.slice(0, Math.ceil(k.length / 2))) delete b.pics[q]; localStorage.setItem(BOOK, JSON.stringify(b)); return true; } catch { return false; }
 }
 
+// Görüntü seçimleri: grafik modu ve görüş açısı
+const VIEW = 'snow-offroad-goruntu';
+export function loadView() {
+  try { const v = JSON.parse(localStorage.getItem(VIEW)) || {}; return { gfx: ['low', 'medium', 'high'].includes(v.gfx) ? v.gfx : 'auto', fov: ['dar', 'genis'].includes(v.fov) ? v.fov : 'normal' }; } catch { return { gfx: 'auto', fov: 'normal' }; }
+}
+export function saveView(v) { try { localStorage.setItem(VIEW, JSON.stringify(v)); } catch { /* kayıt kapalı */ } }
+
 const PREFS = 'snow-offroad-ses';
 export function loadSettings() {
   try { const s = JSON.parse(localStorage.getItem(PREFS)) || {}; return { sound: s.sound !== false, music: s.music !== false }; } catch { return { sound: true, music: true }; }

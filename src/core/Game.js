@@ -12,8 +12,10 @@ import { trailFrame, routeLength } from '../world/path.js';
 import { regionAt, REGION } from '../world/regions.js';
 import { World } from '../world/World.js';
 import { WorldView } from '../world/WorldView.js';
-import { loadTrip, saveTrip } from './Save.js';
+import { loadTrip, saveTrip, loadView, saveView } from './Save.js';
+import { LAYER, onlyMain } from './layers.js';
 import { Weather } from '../world/Weather.js';
+import { snowType } from '../world/noise.js';
 import { FaunaView } from '../world/FaunaView.js';
 import { SnowSpray } from '../world/SnowSpray.js';
 import { Snowfall } from '../world/Snowfall.js';
@@ -32,7 +34,8 @@ const START = 26; // yolculuğun başladığı yer (m)
 export class Game {
   constructor(canvas) {
     const params = new URLSearchParams(location.search);
-    this.quality = new Quality(() => this.applyQuality(), params.get('q'));
+    this.look = loadView();
+    this.quality = new Quality(() => this.applyQuality(), params.get('q'), this.look.gfx);
     const hdr = hdrSupported();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !hdr, powerPreference: 'high-performance', stencil: false });
     this.renderer.shadowMap.enabled = true;
@@ -43,24 +46,24 @@ export class Game {
     this.post = hdr ? new PostFX(this.renderer) : null;
     installFog();
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 5200);
+    this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 5200); this.camera.layers.enable(LAYER.MAIN);
 
     this.world = new World(WORLD.seed);
     this.colliders = new Colliders();
     this.view = new WorldView(this.scene, this.world, this.colliders, this.quality.mobile ? 0.7 : 1);
     this.ground = new Heightfield(this.world, { shade: (...a) => this.view.shade(...a) });
     this.horizon = new Heightfield(this.world, { cell: 8 });
-    this.snowField = new SnowField(this.ground, { world: this.world });
+    this.snowField = new SnowField(this.ground, { world: this.world, type: snowType });
     this.env = new Environment(this.scene, this.renderer, WORLD.seed);
     this.terrain = new TerrainMesh(this.ground, this.horizon, this.snowField);
     this.scene.add(this.terrain.group);
-    this.snow = new Snowfall(this.scene);
+    this.snow = new Snowfall(this.scene); onlyMain(this.snow.points);
     this.weather = new Weather(Date.now() & 0xffff);
     this.fauna = new FaunaView(this.scene, this.world, this.colliders);
     this.spray = new SnowSpray(this.scene);
-    this.suv = new SuvView(this.scene, VEHICLE, this.env.envMap);
+    this.suv = new SuvView(this.scene, VEHICLE, this.env.envMap, hdr);
     this.physics = new PhysicsRunner(PHYSICS, VEHICLE, this.snowField, this.colliders);
-    this.rig = new CameraRig(this.camera, this.snowField);
+    this.rig = new CameraRig(this.camera, this.snowField); this.rig.setFov(this.look.fov); this.rig.wide = this.rig.wideTarget;
 
     this.input = new Input(document);
     this.hud = new Hud(matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
@@ -86,6 +89,8 @@ export class Game {
     const toggle = () => this.toggleCamera(), start = () => this.start(), reset = () => this.reset();
     this.input.on('camera', toggle);
     this.input.on('reset', reset);
+    this.input.on('fov', () => { if (!this.playing || this.paused) return; const o = ['dar', 'normal', 'genis'], v = o[(o.indexOf(this.look.fov) + 1) % 3]; this.setView('fov', v); this.hud.toast(`Görüş açısı: ${{ dar: 'dar', normal: 'normal', genis: 'geniş' }[v]}`); });
+    for (const id of ['gfx', 'fov']) { this.hud.choose(id, id === 'gfx' ? this.quality.mode : this.look.fov); $(id).addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) this.setView(id, v); }); }
     this.input.on('start', () => (this.photo.on || this.journal.isOpen ? null : this.paused ? this.setPaused(false) : this.start()));
     this.input.on('pause', () => { if (this.photo.on) this.photo.close(); else if (this.journal.isOpen) this.journal.close(); else this.setPaused(!this.paused); });
     this.input.on('photo', () => (this.photo.on ? this.photo.close() : this.journal.isOpen || this.photo.open()));
@@ -123,7 +128,7 @@ export class Game {
   /** Three.js doku ve geometrileri kendisi yükler; yalnızca ekran kartında üretilmiş yansıma haritasını yeniden çizmek gerekir. */
   _contextBack() {
     clearTimeout(this.lostT); showError('');
-    this.suv.setEnv(this.env.reflect(this.renderer));
+    this.suv.setEnv(this.env.reflect(this.renderer, true));
     this.lost = false; this.last = 0; this.dirty = true;
   }
 
@@ -180,6 +185,13 @@ export class Game {
     if (on) this.save();
   }
 
+  /** Grafik modu (gfx) ya da görüş açısı (fov) seçimi; saklanır. */
+  setView(id, value) {
+    this.look[id] = value; saveView(this.look); this.hud.choose(id, value);
+    if (id === 'gfx') this.quality.setMode(value); else this.rig.setFov(value);
+    this.dirty = true;
+  }
+
   toggleCamera() {
     if (!this.playing || this.paused) return;
     this.hud.camera(this.rig.toggle());
@@ -216,6 +228,7 @@ export class Game {
     this.snow.setCount(t.snow);
     this.terrain.lodScale = t.lod;
     this.view.setDistance(t.trees);
+    this.suv.mirrors.setQuality(t.mirror);
     this.resize(true);
   }
 
@@ -226,7 +239,7 @@ export class Game {
     this.w = w; this.h = h; this.pr = pr; this.dirty = true;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false); document.documentElement.style.setProperty('--ext', `${ext}px`);
-    this.post?.setSize(this.renderer.domElement.width, this.renderer.domElement.height, this.quality.tier.msaa, this.quality.tier.rays);
+    this.post?.setSize(this.renderer.domElement.width, this.renderer.domElement.height, this.quality.tier.msaa, this.quality.tier.rays, this.quality.tier.ao);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -240,7 +253,8 @@ export class Game {
     this._stream(st, dt);
     const px = this.h * this.pr;
     this.weather.update(dt);
-    this.suv.update(st, dt, this.rig.inside, px, this.camera.fov, (1 - this.world.coverAt(this.camera.position.z)) * (0.55 + 0.35 * this.weather.snow + 0.1 * this.weather.storm), () => this._screen());
+    this.snowField.setWeather(dt, this.weather, MOOD.night.value, this.world.coverAt(this.physics.vehicle.body.p.z)); this.terrain.uniforms.uCover.value = this.snowField.cover;
+    this.suv.rpm = this.audio.sound?.rpm; this.suv.update(st, dt, this.rig.inside, px, this.camera.fov, (1 - this.world.coverAt(this.camera.position.z)) * (0.55 + 0.35 * this.weather.snow + 0.1 * this.weather.storm), () => this._screen(), this.rig.head);
     this.rig.update(dt, this.suv.root, st);
     const pos = this.suv.root.position, v = Math.abs(st[S.SPEED]), night = MOOD.night.value;
     this.terrain.setCar({
@@ -296,6 +310,8 @@ export class Game {
 
   draw() {
     this.renderer.info.reset();
+    if (this.env.stale) this.suv.setEnv(this.env.reflect(this.renderer));
+    if (this.rig.inside > 0.86 && !this.photo.on) this.suv.mirrors.render({ renderer: this.renderer, scene: this.scene, camera: this.camera, terrain: this.terrain, view: this.view, spray: this.spray, root: this.suv.root, lean: this.rig.lean });
     if (this.post) this.post.render(this.scene, this.camera); else this.renderer.render(this.scene, this.camera);
   }
 

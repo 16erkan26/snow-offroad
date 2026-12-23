@@ -1,7 +1,7 @@
 # v6 kod incelemesi – Aşama 1 raporu (v7)
 
 Kapsam: `src/` içindeki bütün modüller okundu (gömülü ses verisi hariç), her bulgu v6 dosyasında çalıştırılarak ölçüldü.
-Yedek: v6 kopyası (67 dosya, SHA-256 ile doğrulandı) geliştirme klasöründe tutulur, bu depoda yer almaz.
+Yedek: `yedek/v6/` (67 dosya, `SHA256SUMS` ile doğrulandı).
 
 ## v7'de düzeltilen hatalar
 

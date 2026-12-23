@@ -5,9 +5,11 @@
 //    olarak kabartır. Yamanın altında kalan arazi aşağı çekilir.
 // Gölgelendirici "yerel" koordinatla çalışır (dünya - uOrg): yüzlerce km'de bile titremez.
 import * as THREE from 'three';
+import { LAYER } from '../core/layers.js';
 import { SKY_GLSL, PAL, MOOD } from '../world/atmosphere.js';
 import { WAVES } from '../world/path.js';
 import { NOISE, NOISE_N } from '../world/noise.js';
+import { TEX } from '../world/textures.js';
 import { toHalf } from '../core/math.js';
 
 const LODS = [1, 2, 4, 8], SKIRT = 16, GLOWS = 8, ORG = 1024;
@@ -28,7 +30,7 @@ export class TerrainMesh {
       uCar: { value: new THREE.Vector4(0, 0, 0, 1) },         // x, z, sin(yön), cos(yön)
       uCarFx: { value: new THREE.Vector4(0, 0, 0, 0) },       // ön yığın, fren ışığı, far, kar oranı
       uGlow: { value: Array.from({ length: GLOWS }, () => new THREE.Vector4(0, 0, 0, 0.001)) },
-      uNoise: NOISE, uNoiseN: NOISE_N, uTime: { value: 0 }, uNight: MOOD.night, uStorm: MOOD.storm, uWin: { value: new THREE.Vector4() },
+      uTex: TEX, uNoise: NOISE, uNoiseN: NOISE_N, uTime: { value: 0 }, uCover: { value: 0 }, uNight: MOOD.night, uStorm: MOOD.storm, uWin: { value: new THREE.Vector4() },
       uPhase: { value: new THREE.Vector3() }, uLoc: { value: new THREE.Vector3(...WAVES.map((w) => 1 / w[1])) },
       uRock0: { value: new THREE.Color(PAL.rock) }, uRock1: { value: new THREE.Color(PAL.rock) }, uRockZ: { value: 0 },
     };
@@ -49,6 +51,9 @@ export class TerrainMesh {
     this.patch.renderOrder = -1; // ekranın yarısını kaplar: önce çizilir, altında kalanlar boyanmaz
     this.patch.frustumCulled = false; this.patch.receiveShadow = true;
     this.group.add(this.patch);
+    // Aynada aynı karın seyrek ağı: ince olanı ayna süresinin büyük bölümünü alıyordu
+    this.rearPatch = new THREE.Mesh(this._patchGeometry(4), this.patch.material); this.rearPatch.frustumCulled = false; this.rearPatch.receiveShadow = true;
+    this.patch.layers.set(LAYER.MAIN); this.rearPatch.layers.set(LAYER.MIRROR); this.group.add(this.rearPatch);
     this._setOrigin(0, 0);
   }
 
@@ -116,9 +121,9 @@ export class TerrainMesh {
   }
 
   /** grid.xy = merkeze göre x,z; z = dikiş yönü kodu (0 yok, 1: x boyunca, 2: z boyunca), w = adım */
-  _patchGeometry() {
-    const pos = [], idx = [], N = PATCH_N;
-    [0.125, 0.25, 0.5].forEach((s, level) => {
+  _patchGeometry(k = 1) {
+    const pos = [], idx = [], N = PATCH_N / k; // k: seyreltme (aynadaki kopya)
+    [0.125 * k, 0.25 * k, 0.5 * k].forEach((s, level) => {
       const h = (N / 2) * s, base = pos.length / 4, W = N + 1;
       for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
         // Dış kenarda, kaba düzeyde karşılığı olmayan köşeler iki komşunun ortasına oturur
@@ -185,7 +190,7 @@ vWp = vec3(transformed.x + at.x, transformed.y, transformed.z + at.y);
 ${far ? 'if (vWp.x > uWin.x + 1.0 && vWp.x < uWin.z - 1.0 && vWp.z > uWin.y + 1.0 && vWp.z < uWin.w - 1.0) transformed.y -= 45.0;' // yakın pencere burayı çizer
             : `{ vec2 q = abs(vWp.xz - uCenter); if (max(q.x, q.y) < ${HOLE.toFixed(1)}) transformed.y -= 2.5; }`}`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>${common}
-uniform highp sampler2D uGround; uniform sampler2D uNoise, uNoiseN; uniform vec4 uGlow[${GLOWS}]; uniform float uTime, uNight, uStorm, uRockZ; uniform vec3 uPhase, uRock0, uRock1, uLoc; uniform vec2 uOrg; uniform ivec2 uOff;
+uniform highp sampler2D uGround; uniform sampler2D uNoise, uNoiseN, uTex; uniform vec4 uGlow[${GLOWS}]; uniform float uTime, uNight, uStorm, uRockZ, uCover; uniform vec3 uPhase, uRock0, uRock1, uLoc; uniform vec2 uOrg; uniform ivec2 uOff;
 #define horizonColor horizonColorS
 #define veil veilS
 ${SKY_GLSL}
@@ -198,6 +203,7 @@ float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
 // Doku eğimi: tamsayı matrisle döndürülür, böylece 1024 m'lik yerel başlangıç kayınca dikiş çıkmaz
 vec2 tsoft(mat2 m, vec2 p, float b){ return (texture(uNoiseN, m * p / 1024.0, b).rg * 2.0 - 1.004) * m / length(m[0]); }
 vec2 tgrad(mat2 m, vec2 p){ return (texture(uNoiseN, m * p / 1024.0).rg * 2.0 - 1.004) * m / length(m[0]); }
+vec4 kaya(vec3 px, vec3 py, float n, float wx){ float s = n / 1024.0; vec4 r = vec4(0.0); if (wx > 0.0) r += textureGrad(uTex, vWp.zy * s, px.zy * s, py.zy * s) * wx; if (wx < 1.0) r += textureGrad(uTex, vWp.xy * s, px.xy * s, py.xy * s) * (1.0 - wx); return r; }
 vec4 gGround; vec2 gGrad; float gCut, gNear, gIce, gDist;`)
         .replace('#include <color_fragment>', `
 { vec2 p = vWp.xz; gDist = length(vViewPosition);
@@ -233,7 +239,9 @@ vec4 gGround; vec2 gGrad; float gCut, gNear, gIce, gDist;`)
     if (md > 0.0) wv += tsoft(mat2(62.0, 30.0, -58.0, 96.0), p, 1.1) * 0.05 * md;
     gGrad += wv * farK * calm; }
 }
-diffuseColor.rgb = ${'vec3(0.93, 0.95, 1.0)'};
+diffuseColor.rgb = vec3(0.93, 0.95, 1.0);
+{ vec2 mp = vWp.xz / 1024.0; float mc = texture(uNoise, mat2(13.0, 9.0, -9.0, 13.0) * mp).r * 0.6 + texture(uNoise, mat2(50.0, 22.0, -34.0, 71.0) * mp).r * 0.4; // rüzgârın sertleştirdiği ve taze kar yamaları
+  diffuseColor.rgb *= mix(vec3(0.84, 0.88, 0.96), vec3(1.05, 1.045, 1.02), mix(smoothstep(0.28, 0.70, mc), 1.0, 0.7 * uCover)); }
 { float cut = clamp(-gCut, 0.0, 1.0);
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.68, 0.9), smoothstep(0.03, 0.8, cut));       // iz içi mavi gölge
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.7, 0.9), clamp(gGround.w, 0.0, 1.0) * 0.75); // ağaç dibi
@@ -242,12 +250,15 @@ diffuseColor.rgb = ${'vec3(0.93, 0.95, 1.0)'};
 vec3 wN = normalize(vec3(-gGrad.x, 1.0, -gGrad.y));
 { float ny = normalize(vec3(-gGround.x, 1.0, -gGround.y)).y;
   float rk = ny > 0.86 ? 0.0 : smoothstep(0.7, 0.55, ny + (vn(vWp.xz * 0.25 + vWp.y * 0.1) - 0.5) * 0.3);
-  float rt = 1.0;
-  if (rk > 0.0 && gDist < 260.0) { // kaya: yatay katmanlar, çatlaklar ve pürüz
-    vec2 ru = vec2(vWp.x + vWp.z, vWp.y) / 1024.0; vec4 t1 = texture(uNoise, ru * vec2(40.0, 110.0)), t2 = texture(uNoise, ru * vec2(210.0, 330.0));
-    rt = mix(1.0, 0.45 + 0.75 * t1.r + 0.5 * (t2.r - 0.5) + 0.35 * (t1.b - 0.5), 1.0 - smoothstep(120.0, 260.0, gDist));
-    vec2 rg = (texture(uNoiseN, ru * vec2(80.0, 170.0)).rg * 2.0 - 1.004) * (1.0 - smoothstep(60.0, 160.0, gDist)) * rk;
-    wN = normalize(wN + (vec3(0.707, 0.0, 0.707) * rg.x + vec3(0.0, 1.0, 0.0) * rg.y) * 0.6); }
+  float rt = 1.0; vec3 wpx = dFdx(vWp), wpy = dFdy(vWp);
+  float rh = 0.0;
+  if (rk > 0.0 && gDist < 260.0) { // gerçek kaya yüzeyi: duvarın baktığı yöne oturur, üç boyda çatlak ve kabartma
+    float wx = smoothstep(0.44, 0.56, gGround.x * gGround.x / (dot(gGround.xy, gGround.xy) + 1e-5));
+    vec4 k0 = kaya(wpx, wpy, 19.0, wx), k1 = kaya(wpx, wpy, 72.0, wx), k2 = gDist < 50.0 ? mix(kaya(wpx, wpy, 256.0, wx), vec4(0.5), smoothstep(30.0, 50.0, gDist)) : vec4(0.5);
+    rt = mix(1.0, (0.4 + 1.1 * k0.r) * (0.35 + 1.3 * k1.r) * (0.5 + k2.r), 1.0 - smoothstep(160.0, 260.0, gDist));
+    rh = (k0.g * 1.1 + k1.g * 0.5 + k2.g * 0.12) * (1.0 - smoothstep(90.0, 200.0, gDist)) * rk; }
+  float hx = dFdx(rh), hy = dFdy(rh);
+  if (rk > 0.0) { vec3 r1 = cross(wpy, wN), r2 = cross(wN, wpx); float det = dot(wpx, r1); wN = normalize(abs(det) * wN - sign(det) * (hx * r1 + hy * r2) + wN * 1e-7); }
   if (rk > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, rt * mix(uRock0, uRock1, smoothstep(uRockZ - 60.0, uRockZ + 60.0, vWp.z)) * (0.62 + 0.45 * vn(vWp.xy * vec2(0.5, 0.5) + vWp.z * 0.5) + 0.32 * vn(vec2(vWp.y * 1.4 + vn(vWp.xz * 0.25) * 2.0, 3.0))), rk);
   if (gIce > 0.0) wN = normalize(mix(wN, normalize(vec3((vn(vWp.xz * 1.0) - 0.5) * 0.05, 1.0, (vn(vWp.zx * 1.0 + 7.0) - 0.5) * 0.05)), gIce)); }
 vec3 normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);
@@ -315,7 +326,7 @@ for (int i = 0; i < ${GLOWS}; i++) {
     u.uCarFx.value.set(c.bow, c.brake, c.lamp, c.snow);
     const cx = Math.round(c.pos.x - Math.sin(c.heading) * 0.8), cz = Math.round(c.pos.z - Math.cos(c.heading) * 0.8);
     u.uCenter.value.set(cx - o.x, cz - o.y);
-    this.patch.position.set(cx, 0, cz);
+    this.patch.position.set(cx, 0, cz); this.rearPatch.position.copy(this.patch.position);
   }
 
   /** En yakın ışıklar: [{x,y,z,r,ice}] */
@@ -327,11 +338,18 @@ for (int i = 0; i < ${GLOWS}; i++) {
   setRock(z, a, b) { const u = this.uniforms; u.uRockZ.value = z - this.org.y; u.uRock0.value.set(a); u.uRock1.value.set(b); }
 
   update(camera, dt) {
-    const cam = camera.position, n = this.near, o = this.org;
+    const n = this.near, o = this.org;
     this.uniforms.uTime.value += dt;
     this._uploadLayer(n, this.nearU); this._uploadLayer(this.farField, this.farU);
     const h = n.slots / 2, S = n.size, x0 = (n.cx - h) * S, z0 = (n.cz - h) * S, w = (n.slots - 1) * S;
     this.uniforms.uWin.value.set(x0 - o.x, z0 - o.y, x0 + w - o.x, z0 + w - o.y);
+    this.cull(camera, this.lodScale);
+    this._uploadTracks();
+  }
+
+  /** Kameranın gördüğü karoları ve ayrıntı düzeylerini seçer. */
+  cull(camera, lod) {
+    const cam = camera.position, n = this.near, h = n.slots / 2, S = n.size, x0 = (n.cx - h) * S, z0 = (n.cz - h) * S, w = (n.slots - 1) * S;
     _f.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const t of this.tiles) {
       const { hf, mesh } = t, L = hf.size, tx = hf.cx - hf.slots / 2 + t.i, tz = hf.cz - hf.slots / 2 + t.j, x = tx * L, z = tz * L, s = hf.slot(tx, tz) * 2, lo = hf.range[s], hi = hf.range[s + 1];
@@ -339,10 +357,9 @@ for (int i = 0; i < ${GLOWS}; i++) {
       const hidden = hf !== n && x >= x0 && z >= z0 && x + L <= x0 + w && z + L <= z0 + w;
       if (!(mesh.visible = !hidden && _f.intersectsSphere(_s))) continue;
       if (mesh.position.x !== x || mesh.position.z !== z) { mesh.position.set(x, 0, z); mesh.updateMatrix(); mesh.matrixWorldNeedsUpdate = true; }
-      const d = Math.hypot(Math.max(x - cam.x, 0, cam.x - x - L), Math.max(z - cam.z, 0, cam.z - z - L)) / this.lodScale;
+      const d = Math.hypot(Math.max(x - cam.x, 0, cam.x - x - L), Math.max(z - cam.z, 0, cam.z - z - L)) / lod;
       mesh.geometry = this.geos[hf === n ? (d < 45 ? 0 : d < 190 ? 1 : 2) : d < 900 ? 1 : 2];
     }
-    this._uploadTracks();
   }
 
   /** Yalnızca değişen satırları ekran kartına gönder. */

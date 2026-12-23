@@ -88,11 +88,11 @@ export class Sound {
     // Kar ve zemin
     const dep = clamp(env.depth, 0, 1), deck = env.deck ? 1 : 0, roll = smoothstep(0, 6, v);
     // Yavaşta tek tek ezilişler duyulur; hızlandıkça kesintisiz ezişe karışır. Perde hızla neredeyse değişmez.
-    const fresh = 0.6 + 0.4 * st[S.FRESH], bed = smoothstep(1.2, 7, v);
+    const hard = 0.5 - st[S.LOOSE], fresh = 0.6 + 0.4 * st[S.FRESH], bed = smoothstep(1.2, 7, v);
     this.set(this.snowG.gain, dep * fresh * bed * (0.62 + Math.min(v, 22) * 0.018) + slip * dep * 0.10);
-    if (this.snow) this.set(this.snow.playbackRate, 0.9 + v * 0.007);
+    if (this.snow) this.set(this.snow.playbackRate, 0.9 + v * 0.007 + hard * 0.12, 0.3);          // sert kar biraz daha tiz ezilir
     if (this.steps.length && dep > 0.05 && !deck) { this.press += (v + slip * 0.8) * dt; const gap = Math.max(0.46, v * 0.085);
-      if (this.press > gap) { this.press = -gap * 0.35 * Math.random(); this.step(dep * fresh * (0.75 - 0.45 * bed) * (0.65 + Math.random() * 0.5) * smoothstep(0, 1.2, v + slip), 0.86 + Math.random() * 0.24 + v * 0.004); } }
+      if (this.press > gap) { this.press = -gap * 0.35 * Math.random(); this.step(dep * fresh * (0.75 - 0.45 * bed) * (0.65 + Math.random() * 0.5) * smoothstep(0, 1.2, v + slip), 0.86 + Math.random() * 0.24 + v * 0.004 + hard * 0.12); } }
     this.set(this.iceG.gain, roll * (1 - dep) * (1 - deck) * 0.16); this.set(this.rumG.gain, roll * (0.13 + v * 0.009 + deck * 0.3) * (ins ? 1.25 : 0.8));
     this.set(this.cabin.frequency, ins ? 1500 : 15000, 0.15);
     // Rüzgâr: kendi kendine esen, hızla artan

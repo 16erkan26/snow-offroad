@@ -11,6 +11,7 @@ import { PhysicsRunner, S } from '../src/physics/PhysicsRunner.js';
 import { Fauna, packAt } from '../src/world/Fauna.js';
 import { Weather } from '../src/world/Weather.js';
 import { CLOCK } from '../src/world/atmosphere.js';
+import { snowType } from '../src/world/noise.js';
 import { Colliders } from '../src/physics/Colliders.js';
 
 // Test zemini: düz ya da eğimli, sonsuz. depth 0: sert zemin
@@ -64,8 +65,9 @@ test('direksiyon: sağ sağa, sol sola; devrilmez', () => {
 
 const world = new World(WORLD.seed);
 /** Gerçek dünya: arazi penceresi + yol boyu dilimlerin engelleri; oyundaki gibi akarak yenilenir. */
-function trip() {
-  const col = new Colliders(), hf = new Heightfield(world), g = new SnowField(hf, { world }), slabs = new Set();
+function trip(worst) {
+  const col = new Colliders(), hf = new Heightfield(world), g = new SnowField(hf, { world, type: snowType }), slabs = new Set();
+  if (worst) g.setWeather(1e6, { snow: 1, storm: 1, gust: 1 }, 1, 0);
   const r = new PhysicsRunner(PHYSICS, VEHICLE, g, col);
   const around = (z) => {
     const c = Math.floor(z / 128);
@@ -156,8 +158,8 @@ test('buz: karsız ve kaygan; köprü tabliyesi üstte, dere altta', () => {
   }
 });
 
-test('otomatik sürüş: 12 km, on bölge, bütün köprü ve tüneller', () => {
-  const t = trip(), { r } = t; t.put(26);
+for (const worst of [false, true]) test(`otomatik sürüş${worst ? ' (gece, tipi, en sert rüzgâr)' : ''}: 12 km, on bölge, bütün köprü ve tüneller`, () => {
+  const t = trip(worst), { r } = t; t.put(26);
   let air = 0, frames = 0, off = 0, minUp = 1, vmax = 0, slow = 0, tiles = 0, cols = 0, upAt = 0; const seen = new Set();
   while (r.vehicle.body.p.z < 12000) {
     const v = r.vehicle, b = v.body.p, f = trailFrame(b.z + 11);
@@ -254,4 +256,32 @@ test('yeniden yerleştirme: eski ve yeni konum arasına iz çizilmez', () => {
 test('görsel saat başa sararken desenler sıçramaz', () => {
   const whole = (v) => Math.abs(v - Math.round(v)) < 1e-6;
   for (const k of [0.045 / 64, 0.02 / 64, 3 / 64, 5 / 64, 1 / 640]) assert.ok(whole(CLOCK * k), 'katsayı ' + k); // bulut gölgesi, şelale, kaplıca
+});
+
+test('kar türü: toz yavaşlatır ve batırır, sert kabuk kayar, açılmış yol en iyi tutar', () => {
+  const go = (type, ice) => { const g = field(SNOW.depth); g.type = () => type; const r = mk(g), v = run(r, 6, { throttle: 1 }), top = v.speed, sink = v.sink; const z = v.body.p.z; let t = 0;
+    while (v.speed > 0.5 && t < 20) { run(r, 0.1, { brake: 1 }); t += 0.1; } return { top, sink, stop: (v.body.p.z - z) / top ** 2 }; };
+  const crust = go(0), powder = go(1);
+  console.log(`  6 sn sonra: sert ${(crust.top * 3.6).toFixed(0)}, toz ${(powder.top * 3.6).toFixed(0)} km/s; batma ${crust.sink.toFixed(3)} / ${powder.sink.toFixed(3)}; fren (m/v²) ${crust.stop.toFixed(3)} / ${powder.stop.toFixed(3)}`);
+  assert.ok(crust.top > powder.top * 1.05 && powder.sink > crust.sink + 0.03 && crust.stop > powder.stop * 1.1);
+  const g = field(SNOW.depth), o = {}, mu = (virgin, w) => { g.virgin = virgin; Object.assign(g, { cover: 0, cold: 0, ...w }); return g.surfaceAt(0, 0, o).friction; };
+  assert.ok(mu(0) > mu(1) && mu(0, { cover: 1 }) < mu(0) && mu(0, { cold: 1 }) < mu(0) && mu(0, { cover: 1, cold: 1 }) > 0.55);
+});
+
+test('kar türü: dünyada hem sert hem toz yamalar var, geçiş yumuşak', () => {
+  let hard = 0, soft = 0, jump = 0; const n = 20000; for (let i = 0; i < n; i++) { const x = (i * 7.31) % 900, z = i * 3.7 - 9000, t = snowType(x, z); if (t < 0.25) hard++; if (t > 0.75) soft++; jump = Math.max(jump, Math.abs(snowType(x + 0.5, z) - t)); }
+  console.log(`  sert %${(hard / n * 100).toFixed(0)}, toz %${(soft / n * 100).toFixed(0)}, yarım metrede en çok ${jump.toFixed(2)}`);
+  assert.ok(hard / n > 0.12 && soft / n > 0.12 && jump < 0.3); assert.ok(Math.abs(snowType(100, 200) - snowType(100 + 1024, 200 - 2048)) < 1e-6);
+});
+
+test('tipi: örtü birikir ve yavaş kalkar, rüzgâr iter ama yolda tutulur, uzaktaki iz kapanır', () => {
+  const g = field(SNOW.depth), storm = { snow: 1, storm: 1, gust: 1 }, clear = { snow: 0.12, storm: 0, gust: 0 };
+  let last = 0; for (let i = 0; i < 600; i++) { g.setWeather(0.1, storm, 0, 0); assert.ok(g.cover - last < 0.01); last = g.cover; } assert.ok(g.cover > 0.95);
+  for (let i = 0; i < 300; i++) g.setWeather(0.1, clear, 0, 0); assert.ok(g.cover > 0.5 && g.cover < 0.8);
+  g.setWeather(0.1, storm, 0, 1); assert.equal(g.wind.x, 0); // tünelde rüzgâr yok
+  const side = (w) => { const q = flat(); q.setWeather(1e6, w, 0, 0); const r = mk(q), v = run(r, 6, { throttle: 0.6 }); return v.body.p.x; };
+  const dx = side(storm) - side(clear); console.log(`  tipide 6 sn'de yana kayma ${dx.toFixed(2)} m`); assert.ok(dx > 0.05 && dx < 2.5);
+  const park = flat(); park.setWeather(1e6, storm, 0, 0); assert.ok(Math.abs(run(mk(park), 8, {}).body.p.x) < 0.05, 'park hâlinde sürüklenmez');
+  const cut = (fall) => { const q = field(SNOW.depth), r = mk(q); run(r, 2, {}); const a = q.offsetAt(0, 0); q.focus(0, 400); q.fall += fall; q.focus(0, 0); return q.offsetAt(0, 0) / a; };
+  assert.ok(cut(0) > 0.99, 'açık havada iz kalıcı'); assert.ok(cut(300) < 0.3, 'tipiden sonra iz kapanır');
 });

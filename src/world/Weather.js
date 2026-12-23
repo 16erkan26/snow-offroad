@@ -14,6 +14,8 @@ export class Weather {
   _enter() { this.mode = ORDER[this.i % ORDER.length]; const [a, b] = MODES[this.mode].time; this.left = a + (b - a) * this.r(); }
   /** Belirli bir havaya geç; now: beklemeden. */
   set(mode, now) { this.i = ORDER.indexOf(mode); this._enter(); if (now) Object.assign(this, { snow: MODES[mode].snow, storm: MODES[mode].storm, wind: MODES[mode].wind }); }
+  /** Rüzgârın anlık esintisi (0..1): düzensiz ama yumuşak. */
+  get gust() { return clamp(0.5 + 0.32 * Math.sin(this.wx * 0.13) + 0.24 * Math.sin(this.wx * 0.047 + 1.3), 0, 1); }
   update(dt) {
     if ((this.left -= dt) <= 0) { this.i++; this._enter(); }
     const m = MODES[this.mode], s = dt / 26; // sabit hızla yaklaşır

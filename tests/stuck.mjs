@@ -9,10 +9,12 @@ import { trailFrame } from '../src/world/path.js';
 import { typeOf, REGION } from '../src/world/regions.js';
 import { WORLD, PHYSICS, VEHICLE } from '../src/config.js';
 import { mulberry32 } from '../src/core/math.js';
+import { snowType } from '../src/world/noise.js';
 
-const world = new World(WORLD.seed), hf = new Heightfield(world), snow = new SnowField(hf, { world }), col = new Colliders(), slabs = new Set();
+const world = new World(WORLD.seed), hf = new Heightfield(world), snow = new SnowField(hf, { world, type: snowType }), col = new Colliders(), slabs = new Set();
 const ph = new PhysicsRunner(PHYSICS, VEHICLE, snow, col), v = ph.vehicle, rnd = mulberry32(5);
 const run = (s, c) => { for (let i = 0; i < s * 60; i++) { ph.advance(1 / 60, c); ph.stampSnow(); } };
+if (process.env.TIPI) snow.setWeather(1e6, { snow: 1, storm: 1, gust: 1 }, 1, 0); // en kötü hava
 let zone = -1, stuck = 0, flipped = 0; const N = +process.argv[2] || 150;
 for (let k = 0; k < N; k++) {
   // Bölge başına sekiz deneme: yolun rastgele bir yerinden rastgele yöne

@@ -6,6 +6,7 @@
     <div id="trip" class="chip" aria-label="Gidilen yol"><svg width="20" height="22" viewBox="0 0 20 22" fill="currentColor"><path d="M7.4 1 1 21h7.2l.5-4h2.6l.5 4H19L12.6 1h-1.4l.2 3H8.6l.2-3Zm1 6h3.2l.4 5H8Z" fill-rule="evenodd"/></svg><b id="dist">0 m</b></div>
     <button id="fix" class="chip" type="button" hidden>Düzelt</button>
   </div>
+  <div id="toast" role="status"></div>
   <div id="place" role="status"><span id="placeName"></span></div>
   <div id="steer" class="pad" data-zone>
     <button class="hold" type="button" data-hold="left" aria-label="Sola dön"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
@@ -27,6 +28,10 @@
 </div>
 <div id="paused" hidden><h2>Duraklatıldı</h2><button id="resume" class="cta" type="button">Devam et</button>
   <div class="row"><button id="photo" class="chip" type="button">Fotoğraf çek</button><button id="book" class="chip" type="button">Yol günlüğü</button></div>
+  <div id="view-prefs">
+    <div class="pick"><span id="gfxL">Grafik</span><div id="gfx" class="seg" role="radiogroup" aria-labelledby="gfxL"><button type="button" role="radio" data-v="auto">Otomatik</button><button type="button" role="radio" data-v="low">Düşük</button><button type="button" role="radio" data-v="medium">Orta</button><button type="button" role="radio" data-v="high">Yüksek</button></div></div>
+    <div class="pick"><span id="fovL">Görüş açısı</span><div id="fov" class="seg" role="radiogroup" aria-labelledby="fovL"><button type="button" role="radio" data-v="dar">Dar</button><button type="button" role="radio" data-v="normal">Normal</button><button type="button" role="radio" data-v="genis">Geniş</button></div></div>
+  </div>
   <div id="prefs"><button id="sound" class="chip" type="button" role="switch">Ses</button><button id="music" class="chip" type="button" role="switch">Müzik</button><button id="restart" class="chip" type="button">Baştan başla</button></div></div>
 <div id="shoot" hidden>
   <p id="shootTip">Kaydırarak dön, iki parmakla yaklaş</p>

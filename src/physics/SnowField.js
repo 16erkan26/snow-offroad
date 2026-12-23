@@ -4,7 +4,7 @@
 // Aracın çevresindeki 64x64 m'lik pencere, 8 m'lik karolardan oluşan sarmal (toroidal) bir
 // dizidir. Pencereden çıkan değişmiş karolar saklanır: izler geri dönünce yerinde durur.
 import { SNOW } from '../config.js';
-import { clamp, smoothstep } from '../core/math.js';
+import { clamp, lerp, moveToward, smoothstep } from '../core/math.js';
 import { trailOffset, trailFrame } from '../world/path.js';
 
 const TILE = 64, SLOTS = 8, N = TILE * SLOTS, Q = 8000, MAX_TILES = 1600;
@@ -16,9 +16,15 @@ export const oldRut = (t) => -0.3 * Math.exp(-(((Math.abs(t) - 0.85) / 0.26) ** 
 
 export class SnowField {
   /** world: köprü tabliyeleri ve yol sınırı için (testte boş olabilir). */
-  constructor(hf, { trail = true, world = null } = {}) {
+  constructor(hf, { trail = true, world = null, type = null } = {}) {
     this.hf = hf;
     this.world = world;
+    this.type = type;            // (x, z) -> 0 sert kabuk .. 1 toz kar; verilmezse her yer orta
+    this.cover = 0;              // yeni yağan kar örtüsü (0..1)
+    this.cold = 0;               // gece ayazı (0..1)
+    this.fall = 0;               // şimdiye kadar yağan kar: pencere dışında kalan izleri örter
+    this.virgin = 0;             // aracın önü ne kadar el değmemiş (Vehicle yazar)
+    this.wind = { x: 0, z: 0 };  // araca etki eden rüzgâr kuvveti (N)
     this.decks = [];             // çevredeki köprü tabliyeleri
     this.refY = 1e9;             // aracın yüksekliği: köprünün altında mı üstünde mi
     this.trail = trail;
@@ -88,9 +94,21 @@ export class SnowField {
 
   surfaceAt(x, z, out) {
     const ice = this.decks.length && this.deckAt(x, z) > -1e8 ? 0 : this.hf.sample(this.hf.ice, x, z);
-    out.friction = 0.7 - 0.5 * ice;
+    const packed = SNOW.gripPacked - SNOW.gripFresh * this.cover - SNOW.gripCold * this.cold;
+    out.friction = lerp(lerp(packed, lerp(SNOW.gripCrust, SNOW.gripPowder, this.loose(x, z)), this.virgin), SNOW.gripIce, ice);
     out.rolling = 1 + (this.depthAt(x, z) > 0.2 ? 1 : 0);
     return out;
+  }
+
+  /** Karın gevşekliği: 0 sert kabuk, 1 toz. Yeni yağan kar her yeri toza yaklaştırır. */
+  loose(x, z) { const t = this.type ? this.type(x, z) : 0.5; return t + (1 - t) * 0.7 * this.cover; }
+
+  /** Hava zemini değiştirir: tipi örtü biriktirir (yarım dakikada), açık havada rüzgâr yavaşça sıkıştırır. */
+  setWeather(dt, { snow, storm, gust }, night, shelter) {
+    const goal = clamp(0.3 * (snow - 0.12) + 0.75 * storm, 0, 1), w = SNOW.gust * storm * (0.35 + 0.65 * gust) * (1 - shelter);
+    this.cover = moveToward(this.cover, goal, dt / (goal > this.cover ? 35 : 100));
+    this.cold = night; this.fall += dt * Math.max(0, snow - 0.2);
+    this.wind.x = w * 0.94; this.wind.z = w * 0.33; // yağan karın savrulduğu yön
   }
 
   _key(tx, tz) { return tx * 1e7 + tz; }
@@ -116,21 +134,22 @@ export class SnowField {
   _save(s) {
     const t = new Int16Array(TILE * TILE), ox = (s % SLOTS) * TILE, oz = ((s / SLOTS) | 0) * TILE;
     for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) t[j * TILE + i] = this.data[(oz + j) * N + ox + i] * Q;
+    t.fall = this.fall;
     this.store.delete(this.keys[s]);
     this.store.set(this.keys[s], t);
     if (this.store.size > MAX_TILES) this.store.delete(this.store.keys().next().value); // en eski iz silinir
   }
 
   _load(tx, tz, key) {
-    const ox = (tx & (SLOTS - 1)) * TILE, oz = (tz & (SLOTS - 1)) * TILE, t = this.store.get(key), r = this.res;
+    const ox = (tx & (SLOTS - 1)) * TILE, oz = (tz & (SLOTS - 1)) * TILE, t = this.store.get(key), r = this.res, keep = t ? Math.exp((t.fall - this.fall) * 0.005) : 0;
     const near = this.trail && Math.abs(trailOffset((tx + 0.5) * TILE * r, (tz + 0.5) * TILE * r)) < 9;
     for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) {
       let v = 0;
-      if (t) v = t[j * TILE + i] / Q;
-      else if (near) {
+      if (near) {
         const x = (tx * TILE + i) * r, z = (tz * TILE + j) * r, o = trailOffset(x, z);
         if (Math.abs(o) < 2) v = oldRut(o) * Math.min(1, this.hf.sample(this.hf.depth, x, z) / 0.7);
       }
+      if (t) v += (t[j * TILE + i] / Q - v) * keep; // uzaktayken yağan kar izi örter
       this.data[(oz + j) * N + ox + i] = v;
     }
   }

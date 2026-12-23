@@ -9,8 +9,9 @@ export function page(script) {
   return `<!DOCTYPE html>
 <html lang="tr">
 <!--
-  SNOW OFF-ROAD ${VERSION} - v6 üzerinde kod incelemesi ve hata düzeltmeleri
+  SNOW OFF-ROAD ${VERSION} - gerçek araç içi, çalışan aynalar, sallanan kalp, kamera geçişleri ve grafik modu
   Kar sesi kaydı: Ryding, CC0 1.0 (freesound.org/people/Ryding/sounds/94337)
+  Kaplamalar: Poly Haven, CC0 1.0 (Rock Face 03: Dario Barresi, Rico Cilliers; Rough Wood: Rob Tuytel)
   Kütüphane: Three.js ${THREE_VERSION} (jsDelivr CDN, yedek: unpkg)
   Bu dosya "npm run build" ile src/ klasöründeki ES modüllerinden üretilir.
 -->

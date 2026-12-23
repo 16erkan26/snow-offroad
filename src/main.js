@@ -1,5 +1,6 @@
 import { Game } from './core/Game.js';
 import { showError } from './ui/Hud.js';
+import { loadTextures } from './world/textures.js';
 
 function boot() {
   const canvas = document.getElementById('view');
@@ -8,8 +9,9 @@ function boot() {
     return;
   }
   // Yükleme ekranı çizilebilsin diye kurulum bir kare ertelenir
-  setTimeout(() => {
+  setTimeout(async () => {
     try {
+      await loadTextures();
       const game = new Game(canvas);
       window.__game = game;
       game.run();

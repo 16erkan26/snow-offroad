@@ -5,7 +5,7 @@ import { MOOD } from './atmosphere.js';
 import { SUN_DIR } from './path.js';
 import { S } from '../physics/PhysicsRunner.js';
 
-const _p = new THREE.Vector3(), _v = new THREE.Vector3();
+const _p = new THREE.Vector3(), _v = new THREE.Vector3(), _q = new THREE.Quaternion();
 
 export class SnowSpray {
   constructor(scene, max = 1100) {
@@ -53,15 +53,16 @@ export class SnowSpray {
     this.u.sunV.value.set(...SUN_DIR).transformDirection(camera.matrixWorldInverse);
     this.t += dt; this.u.t.value = this.t;
     this.u.px.value = pixelHeight / (2 * Math.tan((fov * Math.PI) / 360));
-    const v = Math.abs(st[S.SPEED]), fresh = st[S.FRESH], dir = Math.sign(st[S.SPEED]) || 1;
+    const v = Math.abs(st[S.SPEED]), fresh = st[S.FRESH], dir = Math.sign(st[S.SPEED]) || 1, loose = st[S.LOOSE];
+    _v.set(st[S.VEL], st[S.VEL + 1], st[S.VEL + 2]).applyQuaternion(_q.copy(car.quaternion).invert()); const lat = Math.max(-6, Math.min(6, _v.x)); // yana kayma: kar o yana savrulur
     let spin = 0; for (let i = 0; i < 4; i++) spin = Math.max(spin, st[S.WHEEL + i * 5 + 3] * Math.min(3, st[S.WHEEL + i * 5 + 4]));
-    this.acc += dt * Math.min(260, (v * 14 + Math.max(0, spin - 0.8) * 12) * (0.2 + 0.8 * fresh)) * (st[S.UP] > 0.5 ? 1 : 0);
+    this.acc += dt * Math.min(260, (v * 14 + Math.max(0, spin - 0.8) * 12 + Math.abs(lat) * v * 1.5) * (0.2 + 0.8 * fresh) * (0.45 + 1.1 * loose)) * (st[S.UP] > 0.5 ? 1 : 0);
     const R = Math.random;
     while (this.acc >= 1) {
       this.acc--;
-      const front = R() < 0.55, side = R() < 0.5 ? 1 : -1, soft = R() < 0.5;
+      const front = R() < 0.55, side = R() < 0.5 + lat * 0.08 ? 1 : -1, soft = R() < 0.25 + 0.5 * loose;
       _p.set(side * (front ? 0.55 + R() * 0.5 : 0.95), 0.95 + R() * 0.15, front ? dir * (1.7 + R() * 0.7) : -dir * (1.5 + R() * 0.9)).applyQuaternion(car.quaternion).add(car.position);
-      _v.set(side * (0.8 + R() * 1.6) * (0.5 + v * 0.07), 1.1 + R() * (1.3 + v * 0.11), dir * v * (0.45 + R() * 0.35)).applyQuaternion(car.quaternion);
+      _v.set(side * (0.8 + R() * 1.6) * (0.5 + v * 0.07) + lat * (0.3 + R() * 0.5), 1.1 + R() * (1.3 + v * 0.11), dir * v * (0.45 + R() * 0.35)).applyQuaternion(car.quaternion);
       this._emit(_p.x, _p.y, _p.z, _v.x, _v.y, _v.z, soft ? 0.38 + R() * 0.5 : 0.03 + R() ** 2 * 0.07, soft ? 0.7 + R() * 0.9 : 0.5 + R() * 0.6);
     }
     if (this.dirty) { this.dirty = false; this.a.needsUpdate = this.v.needsUpdate = this.s.needsUpdate = true; }

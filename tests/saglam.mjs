@@ -1,5 +1,5 @@
 // Dayanıklılık testi: v6 incelemesinde bulunan hataların geri gelmediğini dener.
-// Kullanım: node tests/saglam.mjs [dikis|baglam]   (söz verilmezse ikisi de; ikisi aynı anda koşabilir. Playwright gerekir)
+// Kullanım: node tests/saglam.mjs [dikis|baglam|golge|kaplama]   (söz verilmezse hepsi; aynı anda koşabilirler. Playwright gerekir)
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -16,7 +16,18 @@ const open = () => page.waitForFunction(() => window.__game && !document.getElem
 await page.goto(`file://${root}dist/SNOW_OFFROAD_${V}.html?q=low`); await open();
 const ok = (m, c) => { assert.ok(c, m); console.log('  ✓', m); };
 
-if (part !== 'baglam') {
+if (!part || part === 'kaplama') {
+  // Gerçek kaplamalar: kanallar dolu ve ortalaması nötr; resim çözülemezse oyun düz yüzeyle yine açılır
+  const read = () => page.evaluate(() => { let tex = null; __game.scene.traverse((o) => { const u = o.material?.userData?.tex; if (u) tex = u; }); const d = tex.image.data, r = []; for (let k = 0; k < 3; k++) { let a = 0, b = 0, n = 0; for (let i = k; i < d.length; i += 4) { a += d[i]; b += d[i] * d[i]; n++; } a /= n; r.push([a, Math.sqrt(Math.max(0, b / n - a * a))]); } return r; });
+  const a = await read(); console.log('   kanallar (ortalama, sapma):', a.map((x) => x.map((v) => v.toFixed(0)).join('/')).join('  '));
+  ok('üç kaplama da yüklü', a.every(([m, s]) => m > 112 && m < 144 && s > 25));
+  await page.addInitScript(() => { HTMLImageElement.prototype.decode = () => Promise.reject(new Error('deneme')); });
+  await page.reload(); await open(); await page.evaluate(() => { __game.start(); for (let i = 0; i < 5; i++) __game.tick(1 / 60, true); });
+  const b = await read(); ok('resim çözülemese de oyun açılıyor', b.every(([m, s]) => m === 128 && s === 0));
+  const own = errors.filter((e) => /Kaplama çözülemedi/.test(e)); ok('sorun gizlenmiyor, konsola yazılıyor', own.length === 3); for (const e of own) errors.splice(errors.indexOf(e), 1);
+}
+
+if (!part || part === 'dikis') {
   // Arazi çatlağı: araziden başka her şey gizlenir, zemin pembe silinir. Yüzeyin altında kalan pembe piksel deliktir.
   const n = await page.evaluate(() => {
     const g = __game, R = g.renderer, gl = R.getContext(), W = R.domElement.width, H = R.domElement.height, px = new Uint8Array(W * H * 4); let holes = 0; g.lost = true; g.start();
@@ -35,7 +46,7 @@ if (part !== 'baglam') {
   ok(`arazide delik yok (156 bakış, ${n} piksel)`, n === 0);
   await page.reload(); await open();
 }
-if (part !== 'dikis') {
+if (!part || part === 'baglam') {
   await page.evaluate(() => { __game.weather.set('acik', true); }); await page.locator('#go').click(); await page.waitForFunction(() => __game.playing);
   // Tünelde yana bakış: kamera buzun içine girmez
   const cam = await page.evaluate(() => { const g = __game, s = g.world.regionSites(3).find((q) => q.kind === 'tunnel'); let worst = 0; g.lost = true;
@@ -69,6 +80,21 @@ if (part !== 'dikis') {
     await page.reload(); await open(); await page.evaluate(() => { __game.start(); __game.setPaused(true); __game.journal.book.pics = {}; __game.journal.open(); __game.journal.close(); });
   }
   ok('bozuk kayıtlarla da açılır', true);
+}
+if (!part || part === 'golge') {
+  // Temas gölgesi: düz kar kendini karartmaz, ağaç ve araç çevresi kararır, tek sayılı ekranda çizgi çıkmaz
+  await page.goto(`file://${root}dist/SNOW_OFFROAD_${V}.html?q=medium`); await open();
+  const o = await page.evaluate(() => { const g = __game, gl = g.renderer.getContext(), out = []; g.lost = true; g.start(); g.quality.pixelRatio = () => 1;
+    for (const [w, h] of [[480, 270], [481, 271]]) { g.post.w = 0; g.renderer.setPixelRatio(1); g.renderer.setSize(w, h, false); g.post.setSize(w, h, 4, true, true); g.weather.set('acik', true); g.placeOnRoad(6200); g.rig.snap(); for (let i = 0; i < 20; i++) g.tick(1 / 60, i === 19); g.draw();
+      const t = g.post.aoT[1], W = t.width, H = t.height, px = new Uint8Array(W * H * 4); g.renderer.readRenderTargetPixels(t, 0, 0, W, H, px); const at = (x, y) => px[(y * W + x) * 4] / 255; let flat = 0, n = 0, dark = 0;
+      for (let y = 2; y < H * 0.3; y++) for (let x = Math.ceil(W * 0.72); x < W - 2; x++) { flat += at(x, y); n++; } for (let i = 0; i < W * H; i++) if (px[i * 4] < 215) dark++;
+      out.push([flat / n, dark / (W * H)]); }
+    const tex = g.renderer.info.memory.textures; for (let i = 0; i < 12; i++) { g.env.envNight = 9; g.draw(); }
+    const Q = g.quality.constructor, q = new Q(() => {}, null); q.level = 1; const step = []; for (let i = 0; i < 400; i++) { q.frame(1 / 40); const s = `${q.tier.ao} ${q.scale < 1}`; if (step.at(-1) !== s) step.push(s); }
+    return { out, leak: g.renderer.info.memory.textures - tex, step, gl: gl.getError() }; });
+  ok(`düz kar kararmaz (${o.out.map((v) => v[0].toFixed(3)).join(' / ')}), nesne çevresi kararır (%${o.out.map((v) => (v[1] * 100).toFixed(0)).join(' / %')})`, o.out.every((v) => v[0] > 0.97 && v[1] > 0.03));
+  ok('yansıma haritası yenilenince bellek büyümez', o.leak === 0 && o.gl === 0);
+  ok('yavaş cihazda önce temas gölgesi, sonra çözünürlük düşer', o.step[0] === 'true false' && o.step[1] === 'false false' && o.step[2] === 'false true');
 }
 assert.deepEqual(errors, []); ok('hata ve uyarı yok', true);
 await browser.close();

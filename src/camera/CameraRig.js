@@ -1,5 +1,5 @@
-// İki kamera modu ve aralarında yumuşak geçiş.
-// 0 = üçüncü şahıs (takip), 1 = birinci şahıs (sürücü gözü).
+// Üç kamera ve aralarında yumuşak geçiş: 0 takip, 1 sürücü gözü, 2 kaput.
+// Görüş açısı (dar, normal, geniş) da kayarak değişir.
 import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep } from '../core/math.js';
 import { SUN_XZ } from '../world/path.js';
@@ -7,8 +7,11 @@ import { HeadMotion } from './HeadMotion.js';
 import { S } from '../physics/PhysicsRunner.js';
 
 const EYE = new THREE.Vector3(0.38, 1.52, -0.2);
+export const UPRIGHT = { x: -0.15, z: -0.24, yaw: -0.11 }; // dik ekran dar: baş geriye ve ortaya gelir ki ayna ile kalp görünsün
 const VIA = new THREE.Vector3(3.4, 2.3, -1.6); // geçiş yolu sol camdan içeri girer, tavanı kesmez
-const DURATION = 0.95;
+const HOOD = new THREE.Vector3(0, 1.5, 0.98), VIA_HOOD = new THREE.Vector3(4.6, 2.5, 1.2); // kaputtan dışarı yanlamasına çıkar, ön direği kesmez
+const DURATION = 0.95, SLIDE = 0.8;
+export const FOV = { dar: -10, normal: 0, genis: 12 };
 const MENU_YAW = Math.atan2(SUN_XZ[0], SUN_XZ[1]) + 0.55; // menüde gün batımına bakılır
 
 const _t = new THREE.Vector3(), _p = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(0, 1, 0);
@@ -18,7 +21,7 @@ const FLIP = new THREE.Quaternion().setFromAxisAngle(_u, Math.PI);
 export class CameraRig {
   constructor(camera, ground) {
     this.camera = camera; this.ground = ground;
-    this.mode = 0; this.blend = 0; this.yaw = 0; this.orbit = 0;
+    this.mode = 0; this.blend = 0; this.hood = 0; this.wide = 0; this.wideTarget = 0; this.yaw = 0; this.orbit = 0;
     this.height = 0; this.dist = 7; this.speed = 0;
     this.menu = 1;                      // 1: başlangıç ekranında aracın çevresinde döner
     this.menuTarget = 1;
@@ -37,8 +40,9 @@ export class CameraRig {
     this.idle = 0;
   }
 
-  toggle() { this.mode = 1 - this.mode; this.gx = this.gy = 0; return this.mode; }
+  toggle() { this.mode = (this.mode + 1) % 3; this.gx = this.gy = 0; return this.mode; }
   start() { this.menuTarget = 0; }
+  setFov(name) { this.wideTarget = FOV[name] ?? 0; }
   snap() { this.ready = false; this.head.reset(); this.gx = this.gy = this.lookX = this.lookV = 0; }
 
   /** Buz tünelinde kamera duvarın ve tavanın iç yüzünde kalır; ağızlarda sınır yumuşakça açılır. */
@@ -52,12 +56,14 @@ export class CameraRig {
     }
   }
 
-  /** 0..1 yumuşatılmış birinci şahıs oranı */
-  get inside() { return smoothstep(0, 1, this.blend); }
+  /** 0..1 araca bağlı kamera oranı */
+  get attached() { return smoothstep(0, 1, this.blend); }
+  /** 0..1 kabin içinde olma oranı (kaputta sıfır) */
+  get inside() { return this.attached * (1 - smoothstep(0.62, 0.74, this.hood)); }
 
   update(dt, car, st) {
     if (this.photo) { this.photo(this.camera); return; } // fotoğraf modu kamerayı kendisi yerleştirir
-    const cam = this.camera, portrait = cam.aspect < 0.9;
+    const cam = this.camera, portrait = cam.aspect < 0.9; this.lean = portrait ? 1 : 0;
     _f.set(0, 0, 1).applyQuaternion(car.quaternion);
     const heading = Math.atan2(_f.x, _f.z);
     const first = !this.ready;
@@ -105,14 +111,15 @@ export class CameraRig {
 
     // --- Birinci şahıs --- (kamera -Z'ye bakar; araç +Z ileri)
     _q.copy(car.quaternion).multiply(FLIP);
-    _q.multiply(_inv.setFromAxisAngle(_u, -st[S.STEER] * 0.13 * (1 - Math.min(1, Math.abs(this.lookX) * 2)) + this.lookX));
+    _q.multiply(_inv.setFromAxisAngle(_u, -st[S.STEER] * 0.13 * (1 - Math.min(1, Math.abs(this.lookX) * 2)) + this.lookX + this.lean * (1 - this.hood) * UPRIGHT.yaw));
     _q.multiply(_inv.setFromAxisAngle(_f.set(1, 0, 0), -0.075 - this.lookV + clamp(hd.long.x * 0.5, -0.03, 0.035)));
     _q.multiply(_inv.setFromAxisAngle(_f.set(0, 0, 1), clamp(hd.lat.x * 0.7, -0.045, 0.045)));
     if (first || this.blend === 0) this.fpQ.copy(_q); else this.fpQ.slerp(_q, damp(20, dt));
 
     // --- Geçiş ---
     this.blend = clamp(this.blend + (this.mode ? dt : -dt) / DURATION, 0, 1);
-    const t = this.inside;
+    if (this.mode) this.hood = this.blend ? clamp(this.hood + (this.mode === 2 ? dt : -dt) / SLIDE, 0, 1) : this.mode - 1; else if (!this.blend) this.hood = 0;
+    const t = this.attached, hs = smoothstep(0, 1, this.hood);
     if (t === 0) { cam.position.copy(this.tpPos); cam.quaternion.copy(this.tpQ); }
     else {
       // Araç uzayında Bezier: araç hareket ederken de yol tutarlı kalır
@@ -120,14 +127,15 @@ export class CameraRig {
       _p.copy(this.tpPos).sub(car.position).applyQuaternion(_inv);
       const a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t;
       // Baş, omuz üstünde küçük bir yay gibi oynar
-      const ex = EYE.x + clamp(hd.lat.x * 0.7, -0.045, 0.045) + hd.shakeX * 0.0012 + Math.sin(this.lookX) * 0.05, ey = EYE.y + clamp(hd.vert.x * 0.8, -0.05, 0.04) + hd.shakeY * 0.0016, ez = EYE.z - clamp(hd.long.x * 0.8, -0.05, 0.05);
-      cam.position.set(_p.x * a + VIA.x * b + ex * c, _p.y * a + VIA.y * b + ey * c, _p.z * a + VIA.z * b + ez * c)
+      const ex = EYE.x + this.lean * UPRIGHT.x + clamp(hd.lat.x * 0.7, -0.045, 0.045) + hd.shakeX * 0.0012 + Math.sin(this.lookX) * 0.05, ey = EYE.y + clamp(hd.vert.x * 0.8, -0.05, 0.04) + hd.shakeY * 0.0016, ez = EYE.z + this.lean * UPRIGHT.z - clamp(hd.long.x * 0.8, -0.05, 0.05), vx = lerp(VIA.x, VIA_HOOD.x, hs), vy = lerp(VIA.y, VIA_HOOD.y, hs), vz = lerp(VIA.z, VIA_HOOD.z, hs), gx = lerp(ex, HOOD.x, hs), gy = lerp(ey, HOOD.y + clamp(hd.vert.x * 0.4, -0.03, 0.03), hs), gz = lerp(ez, HOOD.z, hs);
+      cam.position.set(_p.x * a + vx * b + gx * c, _p.y * a + vy * b + gy * c, _p.z * a + vz * b + gz * c)
         .applyQuaternion(car.quaternion).add(car.position);
       cam.quaternion.copy(this.tpQ).slerp(this.fpQ, smoothstep(0.1, 1, t));
       if (t < 1) cam.position.y = Math.max(cam.position.y, this.ground.heightAt(cam.position.x, cam.position.z) + 0.4);
     }
-    const tpFov = (portrait ? 66 : 52) + sp * 9, fpFov = portrait ? 78 : 66 + sp * 4;
-    const fov = lerp(tpFov, fpFov, t);
+    const tpFov = (portrait ? 66 : 52) + sp * 9, fpFov = portrait ? 78 : lerp(66, 60, hs) + sp * 5;
+    this.wide = Math.abs(this.wideTarget - this.wide) < 0.02 ? this.wideTarget : lerp(this.wide, this.wideTarget, damp(4.5, dt));
+    const fov = lerp(tpFov, fpFov, t) + this.wide * (1 - this.menu);
     if (Math.abs(fov - cam.fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld();
   }

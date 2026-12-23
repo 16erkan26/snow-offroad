@@ -63,6 +63,12 @@ body:not(.menu) #menu { opacity: 0; pointer-events: none; visibility: hidden; tr
 #paused { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: rgba(32, 37, 78, .62); }
 #prefs, .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 #prefs .chip[role=switch]::after { content: "açık"; opacity: .75; } #prefs .chip[aria-checked=false] { opacity: .62; border-style: dashed; } #prefs .chip[aria-checked=false]::after { content: "kapalı"; }
+#view-prefs { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 18px; }
+.pick { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 14px; line-height: 1.1; }
+.seg { display: flex; padding: 4px; gap: 3px; border-radius: 18px; background: var(--slate); border: 2.5px solid var(--rim); }
+.seg button { min-height: 44px; padding: 0 14px; border-radius: 12px; font-size: 16px; } .seg button[aria-checked=true] { background: #fff; color: #30365a; font-weight: 800; }
+#toast { position: absolute; left: 50%; top: calc(var(--t) + 6px); transform: translateX(-50%); padding: 6px 18px; border-radius: 14px; background: var(--slate); font-size: 17px; white-space: nowrap; opacity: 0; }
+#toast.show { animation: place 1.7s ease-out both; } .held #toast { visibility: hidden; }
 body:not(.menu):not(.held) #info { display: none; } /* sürüm ve FPS sürerken görünmez */
 #paused h2 { margin: 0 0 6px; font-size: 38px; line-height: 1; font-weight: 800; }
 /* Fotoğraf modu */
@@ -88,6 +94,6 @@ body:not(.menu):not(.held) #info { display: none; } /* sürüm ve FPS sürerken 
 .shooting #hud, .shooting #paused, .reading #paused, .reading #hud { visibility: hidden; } .shooting #info, .reading #info { display: none !important; }
 #error { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; background: #4a5298; font-size: 18px; z-index: 9; }
 #error p { max-width: 34ch; margin: 0 auto; } #reload { margin-top: 22px; }
-@media (orientation: portrait) { .held #info { top: calc(var(--t) + 60px); } #menu { background: linear-gradient(180deg, rgba(38, 44, 92, .72), rgba(38, 44, 92, 0) 36%); } #place { top: calc(var(--t) + 122px); } }
-@media (max-height: 460px) { #menu h1 { font-size: 46px; } #menu h1 + p { margin-top: 8px; font-size: 16px; } .cta { font-size: 21px; min-height: 54px; padding: 10px 30px; } #help { margin-top: 14px; font-size: 14px; } #cam { width: 56px; height: 56px; } #paused { gap: 12px; } #paused h2 { font-size: 32px; } }
+@media (orientation: portrait) { #toast { top: calc(var(--t) + 72px); } .held #info { top: calc(var(--t) + 60px); } #menu { background: linear-gradient(180deg, rgba(38, 44, 92, .72), rgba(38, 44, 92, 0) 36%); } #place { top: calc(var(--t) + 122px); } }
+@media (max-height: 460px) { #menu h1 { font-size: 46px; } #menu h1 + p { margin-top: 8px; font-size: 16px; } .cta { font-size: 21px; min-height: 54px; padding: 10px 30px; } #help { margin-top: 14px; font-size: 14px; } #cam { width: 56px; height: 56px; } #paused { gap: 9px; } .seg button { min-height: 40px; } .held #paused .chip { min-height: 46px; } #paused h2 { font-size: 32px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

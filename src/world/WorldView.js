@@ -4,7 +4,8 @@ import { InstancedLOD } from './InstancedLOD.js';
 import { buildPrefabs } from './Prefabs.js';
 import { buildSlab, SLAB } from './Slab.js';
 import { region, REGION, nightAt, blendAt } from './regions.js';
-import { MOOD, PAL, CLOCK } from './atmosphere.js';
+import { MOOD, PAL, CLOCK, REFLECT_GLSL } from './atmosphere.js';
+import { NOISE } from './noise.js';
 import { Vapor } from './Vapor.js';
 import { detail } from './detail.js';
 import { lerp } from '../core/math.js';
@@ -24,6 +25,7 @@ export class WorldView {
     for (const [name, p] of Object.entries(buildPrefabs())) {
       this.sets[name] = p.parts.map((q) => { const s = new InstancedLOD(scene, this.mats[q.mat], q.levels, p.radius, this.fades[q.mat]); s.tree = p.tree; this.list.push(s); return s; });
     }
+    this.rear = this.list.map((s) => s.twin());
     this.boardGeo = new THREE.PlaneGeometry(2.95, 1.25);
   }
 
@@ -37,6 +39,26 @@ export class WorldView {
     this.fades = { lam: detail(L(), { fade: true }), lam2: detail(L({ side: THREE.DoubleSide }), { fade: true }), pine: detail(L(), { sway: true, time: this.u.uTime, fade: true }) };
     // Tünel içi: buz kendi ışığıyla parlar
     m.iceIn.onBeforeCompile = (s) => { s.uniforms.uNight = this.u.uNight; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.34, 0.52, 0.72) * (1.0 - 0.35 * uNight);'); };
+    // Buz: derinde donmuş hava kabarcıkları ve çatlaklar, yüzeyde çevre yansıması, ince kenarda içinden geçen ışık
+    m.ice.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, { uNight: MOOD.night, uStorm: MOOD.storm, uNoise: NOISE });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vIp, vIn;').replace('#include <begin_vertex>', `#include <begin_vertex>
+vIn = normal; vIp = position;
+#ifdef USE_INSTANCING
+vIp *= length(instanceMatrix[1].xyz); vIp += fract(instanceMatrix[3].xyz * 0.37) * 5.0;
+#endif`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vIp, vIn; uniform sampler2D uNoise; uniform float uNight, uStorm; float iSnow;${REFLECT_GLSL}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+{ iSnow = smoothstep(0.80, 0.90, diffuseColor.r / max(diffuseColor.b, 0.01)) * smoothstep(0.6, 0.8, diffuseColor.r); vec3 w = pow(abs(normalize(vIn)), vec3(3.0)); w /= w.x + w.y + w.z; vec3 q = vIp * vec3(0.16, 0.07, 0.16), e = normalize(vViewPosition) * 0.03;
+  vec4 a = texture2D(uNoise, q.zy) * w.x + texture2D(uNoise, q.xz) * w.y + texture2D(uNoise, q.xy) * w.z, b = texture2D(uNoise, q.zy * 2.7 + e.xy) * w.x + texture2D(uNoise, q.xz * 2.7 + e.xy) * w.y + texture2D(uNoise, q.xy * 2.7 + e.xy) * w.z;
+  float vein = smoothstep(0.62, 0.86, a.b) * 0.6 + smoothstep(0.68, 0.9, b.b) * 0.35, k = 1.0 - iSnow;
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * mix(vec3(0.42, 0.55, 0.72), vec3(1.15, 1.12, 1.05), smoothstep(0.25, 0.75, a.r * 0.7 + b.r * 0.3)), vec3(0.88, 0.96, 1.0), vein), k); }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.95, iSnow);')
+        .replace('#include <emissivemap_fragment>', `{ vec3 V = normalize((vec4(vViewPosition, 0.0) * viewMatrix).xyz), N = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float g = 1.0 - clamp(abs(dot(V, N)), 0.0, 1.0), f = 0.05 + 0.95 * pow(g, 4.0), k = 1.0 - iSnow;
+  float thru = pow(max(dot(-V, SUN_R), 0.0), 3.0) * (1.0 - uNight) * (1.0 - uStorm);
+  totalEmissiveRadiance *= mix(0.45, 1.0, k) * (0.6 + 0.8 * diffuseColor.g);
+  totalEmissiveRadiance += k * (min(mirrorWorld(reflect(-V, N), uNight, uStorm), vec3(1.5)) * f * 0.75 + diffuseColor.rgb * vec3(0.9, 0.62, 0.55) * thru * (0.25 + 0.5 * g)); }`);
+    };
     // Akan su: aşağı kayan köpük damarları
     const noise = `float h2(vec2 p){ p = mod(p, 64.0); return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
 float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }\nuniform float uTime, uNight;`;
@@ -119,6 +141,9 @@ float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return m
     this.scene.add(m);
     return m;
   }
+
+  /** Aynadaki modeller: her çizimde bir bölümü yenilenir. */
+  updateRear(camera, all) { const k = (this.rf = ((this.rf ?? -1) + 1) % 6); this.rear.forEach((s, i) => { if (all || i % 6 === k) { s.dirty = true; s.update(camera); } }); }
 
   update(dt, camera, px, env, terrain, pos, force, weather) {
     this.u.uTime.value = (this.u.uTime.value + dt) % CLOCK;

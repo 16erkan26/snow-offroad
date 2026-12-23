@@ -47,4 +47,13 @@ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
   const e = (x) => Math.min(255, Math.max(0, Math.round(127.5 + 127.5 * x * g)));
   b[k * 4] = e(R[j * N + ((i + 1) & M)] - R[j * N + ((i - 1) & M)]); b[k * 4 + 1] = e(R[((j + 1) & M) * N + i] - R[((j - 1) & M) * N + i]); b[k * 4 + 2] = 128; b[k * 4 + 3] = 255;
 }
+const wide = blur(L[0], 7); // lastik genişliğinde yumuşatılmış: tekerlek ince taneyi değil yamayı hisseder
+/** Karın türü: 0 rüzgârın sertleştirdiği kabuk, 1 toz kar. Arazi gölgelendiricisindeki yamalarla aynı formül: görünen neyse sürülen odur. */
+const tap = (d, u, v) => { u = u * N - 0.5; v = v * N - 0.5; const i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, q = (x, y) => d[(y & M) * N + (x & M)];
+  return (q(i, j) * (1 - f) + q(i + 1, j) * f) * (1 - g) + (q(i, j + 1) * (1 - f) + q(i + 1, j + 1) * f) * g; };
+export function snowType(x, z) {
+  x /= 1024; z /= 1024;
+  const t = Math.min(1, Math.max(0, (tap(L[0], 13 * x - 9 * z, 9 * x + 13 * z) * 0.6 + tap(wide, 50 * x - 34 * z, 22 * x + 71 * z) * 0.4 - 0.28) / 0.42));
+  return t * t * (3 - 2 * t);
+}
 export const NOISE = { value: tex(a) }, NOISE_N = { value: tex(b, 2) };
