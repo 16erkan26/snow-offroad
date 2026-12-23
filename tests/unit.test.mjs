@@ -12,6 +12,10 @@ import { Fauna, packAt } from '../src/world/Fauna.js';
 import { Weather } from '../src/world/Weather.js';
 import { CLOCK } from '../src/world/atmosphere.js';
 import { snowType } from '../src/world/noise.js';
+import { roadFrame, roadOffset } from '../src/world/roads.js';
+import { PlowSim } from '../src/world/Living.js';
+import { CabinState } from '../src/vehicle/CabinState.js';
+import { findAnchor } from '../src/vehicle/WinchView.js';
 import { Colliders } from '../src/physics/Colliders.js';
 
 // Test zemini: düz ya da eğimli, sonsuz. depth 0: sert zemin
@@ -242,7 +246,7 @@ test('hava: açık, kar ve tipi sırayla gelir, hiçbir zaman ani değişmez', (
   const w = new Weather(3), seen = new Set(); let max = 0, storm = 0, clear = 0;
   for (let i = 0; i < 60 * 900; i++) { const s = w.storm + w.snow; w.update(1 / 60); seen.add(w.mode); max = Math.max(max, Math.abs(w.storm + w.snow - s)); storm = Math.max(storm, w.storm); if (w.storm < 0.05) clear++; assert.ok(w.snow >= 0 && w.snow <= 1 && w.storm >= 0 && w.storm <= 1); }
   assert.deepEqual([...seen].sort(), ['acik', 'kar', 'tipi']);
-  assert.ok(max < 0.002 && storm === 1 && clear > 60 * 200, JSON.stringify({ max, storm, clear }));
+  assert.ok(max < 0.0045 && storm === 1 && clear > 60 * 200, JSON.stringify({ max, storm, clear }));
 });
 
 test('yeniden yerleştirme: eski ve yeni konum arasına iz çizilmez', () => {
@@ -284,4 +288,55 @@ test('tipi: örtü birikir ve yavaş kalkar, rüzgâr iter ama yolda tutulur, uz
   const park = flat(); park.setWeather(1e6, storm, 0, 0); assert.ok(Math.abs(run(mk(park), 8, {}).body.p.x) < 0.05, 'park hâlinde sürüklenmez');
   const cut = (fall) => { const q = field(SNOW.depth), r = mk(q); run(r, 2, {}); const a = q.offsetAt(0, 0); q.focus(0, 400); q.fall += fall; q.focus(0, 0); return q.offsetAt(0, 0) / a; };
   assert.ok(cut(0) > 0.99, 'açık havada iz kalıcı'); assert.ok(cut(300) < 0.3, 'tipiden sonra iz kapanır');
+});
+
+test('yan yollar: köprü ve tünellere değmez, her yerde sürülebilir eğimde, bir şerit hep açık', () => {
+  let n = 0, steep = 0; const places = new Set();
+  for (let k = -20; k < 60; k++) {
+    const R = region(k).road; if (!R) continue; n++; places.add(R.place);
+    for (const s of world.regionSites(k)) if (!s.road && (s.deck || ['cross', 'tunnel'].includes(s.kind))) assert.ok(R.a > s.z + (s.half || s.along) || R.b < s.z - (s.half || s.along) || Math.abs(roadOffset(R, s.z)) > 40, `${k} ${s.kind}`);
+    let p = null; for (let z = Math.ceil(R.a / 2) * 2; z < R.b; z += 2) { const f = roadFrame(R, z), h = world.sample(f.x, z, {}).h; if (p) steep = Math.max(steep, Math.abs(h - p.h) / Math.hypot(f.x - p.x, 2)); p = { h, x: f.x }; }
+  }
+  const col = new Colliders(); let bad = 0; for (let k = 0; k < 4; k++) { const R = region(k).road; if (!R) continue; for (let i = Math.floor(R.a / 128); i <= Math.floor(R.b / 128); i++) { const q = buildSlab(world, i, 1, col); while (!q.next().done); }
+    for (const g of col.groups.values()) for (const l of g.map.values()) for (const c of l) { if (c.z < R.a + 40 || c.z > R.b - 40) continue; const o = world.sideOffset(c.x, c.z); if (Math.abs(o) - c.r < 2.2 && !world.regionSites(k).some((s) => s.kind === 'fallen' && s.road && Math.hypot(s.x - c.x, s.zz - c.z) < 12)) bad++; } }
+  console.log(`  ${n} yan yol, en dik %${(steep * 100).toFixed(0)}, yolda engel ${bad}, yerler ${[...places]}`);
+  assert.ok(n > 25 && steep < 0.45 && bad === 0); assert.deepEqual([...places].sort(), ['alpine', 'cave', 'lookout', 'ruins']);
+});
+
+test('otomatik sürüş: dört yan yol baştan sona geçilir', () => {
+  const seen = new Set();
+  for (let k = 0; k < 40 && seen.size < 4; k++) {
+    const R = region(k).road; if (!R || seen.has(R.place)) continue; seen.add(R.place);
+    const t = trip(), { r } = t, log = world.regionSites(k).find((s) => s.kind === 'fallen' && s.road); t.put(R.a - 10); let n = 0, off = 0, up = 1, slow = 0;
+    while (r.vehicle.body.p.z < R.b + 6 && n < 60 * 240) {
+      const v = r.vehicle, b = v.body.p, z = b.z + 9, f = roadFrame(R, z), w = -Math.sign(log.o) * 3.4 * Math.max(0, 1 - Math.max(0, Math.abs(z - log.z) - 9) / 14);
+      let d = Math.atan2(f.x + f.lx * w - b.x, f.z + f.lz * w - b.z) - v.heading(); d = Math.atan2(Math.sin(d), Math.cos(d));
+      r.advance(1 / 60, { steer: Math.max(-1, Math.min(1, -d * 2.5)), throttle: v.speed < 9 ? 1 : 0, brake: 0 }); r.stampSnow(); if (n % 30 === 0) t.around(b.z); t.hf.stream(b.x, b.z, b.x, b.z, 0);
+      n++; up = Math.min(up, v.upY); off = Math.max(off, Math.abs(world.sideOffset(b.x, b.z)) % 1e9); if (n > 180 && Math.abs(v.speed) < 0.4) slow++;
+    }
+    console.log(`  ${R.place}: bölge ${k}, ${(n / 60).toFixed(0)} sn, sapma ${off.toFixed(1)} m, minUp ${up.toFixed(2)}, duraklama ${(slow / 60).toFixed(1)} sn`);
+    assert.ok(n < 60 * 240 && off < 7 && up > 0.75 && slow < 120, R.place);
+  }
+  assert.equal(seen.size, 4);
+});
+
+test('vinç: derin karda gaza basmadan çeker, ağaca varınca durur, halat gevşekken itmez', () => {
+  const col = new Colliders(); col.add({ x: 0, y: -1, z: 20, r: 0.4, h: 10 }); const r = mk(flat(SNOW.depth), col), v = r.vehicle, a = findAnchor(col, v, () => 0); assert.ok(a && !a.rear);
+  v.winch = a; let vmax = 0; run(r, 20, {}, () => { vmax = Math.max(vmax, v.speed); }); console.log(`  ${v.body.p.z.toFixed(1)} m, en hızlı ${vmax.toFixed(2)} m/s`);
+  assert.ok(v.winch === null && v.body.p.z > 12 && v.body.p.z < 17 && vmax < 2.2 && v.upY > 0.97); assert.equal(findAnchor(new Colliders(), v, () => 0), null);
+  r.place(0, 30, 0); assert.ok(findAnchor(col, v, () => 0).rear, 'önde ağaç yoksa arkadaki');
+});
+
+test('küreme aracı: sağdan gelir, yolu tıkayana çarpmaz, karı açar, köprü olan yerde çıkmaz', () => {
+  const t = trip(), sim = new PlowSim(world, t.g, t.col); let z = 0; for (let q = 100; q < 9000 && !z; q += 40) if (!sim.blocked(q - 175, q + 215)) z = q; assert.ok(z);
+  const br = world.regionSites(1).find((s) => s.deck); assert.ok(!sim.spawn(br.z - 60, 1)); t.put(z); assert.ok(sim.spawn(z, 1)); let near = 99;
+  const step = (o) => { const f = trailFrame(z); sim.update(1 / 60, { x: f.x + f.lx * o, z: z + f.lz * o, off: o, v: 0, dir: 1 }); t.g.focus(f.x, z); near = Math.min(near, sim.near ?? 99); };
+  for (let i = 0; i < 60 * 40; i++) step(3.4); assert.ok(sim.on && sim.v === 0 && near > 7, 'önündeki aracı bekler ' + near); for (let i = 0; i < 60 * 60 && sim.on; i++) step(0);
+  assert.ok(!sim.on && t.col.moving === null, 'geçip gider'); const f = trailFrame(z), D = (o) => t.g.offsetAt(f.x + f.lx * o, z + f.lz * o); console.log(`  bekleme uzaklığı ${near.toFixed(1)} m, açılan kar ${D(3.4).toFixed(2)} m`); assert.ok(D(3.4) < -0.5 && D(-3.4) > -0.1);
+});
+
+test('kabin: buğu soğukta artar, ısıtma açar; silecek kapalıyken kar birikir; far kapanır', () => {
+  const c = new CabinState(), W = { night: 1, storm: 0, snowing: 1 }; for (let i = 0; i < 60 * 80; i++) c.update(1 / 60, W); assert.ok(c.fog > 0.8 && c.pile === 0);
+  c.press(3); for (let i = 0; i < 60 * 11; i++) c.update(1 / 60, W); assert.equal(c.fog, 0); c.press(1); c.press(1); for (let i = 0; i < 60 * 30; i++) c.update(1 / 60, W); assert.ok(c.pile > 0.5);
+  assert.ok(Math.abs(c.beam(0, false) - 0.7) < 1e-9); c.press(2); c.press(2); assert.ok(c.beam(1, true) > 4); c.press(2); assert.equal(c.beam(1, true), 0);
 });

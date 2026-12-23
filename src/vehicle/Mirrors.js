@@ -37,11 +37,11 @@ export class Mirrors {
     this.cam = new THREE.PerspectiveCamera(36, 3.6, 0.6, 5200); this.cam.layers.set(0); this.cam.layers.enable(LAYER.MIRROR); this.cam.updateProjectionMatrix();
     this.hdr = hdr; this.n = 0; this.every = 1; this.w = 0;
     const m = new THREE.Matrix4().makeRotationFromQuaternion(TILT).invert().premultiply(this.cam.projectionMatrix);
-    this.u = { t: { value: null }, uRear: { value: m }, uEye: { value: new THREE.Vector3() }, uNight: MOOD.night };
+    this.u = { t: { value: null }, uRear: { value: m }, uEye: { value: new THREE.Vector3() }, uNight: MOOD.night, uBody: { value: new THREE.Color(0xd9282f) } };
     this.mesh = new THREE.Mesh(glassGeometry(), new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.DoubleSide,
       vertexShader: 'attribute vec3 info; attribute float kind; varying vec3 vP, vN, vI; varying float vK; void main(){ vP = position; vN = normal; vI = info; vK = kind; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec3 vP, vN, vI; varying float vK; uniform sampler2D t; uniform mat4 uRear; uniform vec3 uEye; uniform float uNight;${CABIN_GLSL}
+      fragmentShader: `varying vec3 vP, vN, vI; varying float vK; uniform sampler2D t; uniform mat4 uRear; uniform vec3 uEye, uBody; uniform float uNight;${CABIN_GLSL}
         float rbox(vec2 p, vec2 h, float r){ vec2 q = abs(p) - h + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
         void main(){
           vec2 e = vI.xy * vec2(vI.z, 1.0); float d = rbox(e, vec2(vI.z, 1.0), vK == 0.0 ? 0.62 : 0.42); if (d > 0.0) discard;
@@ -52,7 +52,7 @@ export class Mirrors {
             vec3 b = vP + R * ((-1.56 - vP.z) / R.z); float s = min(rbox(b.xy - vec2(0.3, 1.40), vec2(0.115, 0.065), 0.04), rbox(b.xy - vec2(-0.3, 1.40), vec2(0.115, 0.065), 0.04)); col = mix(col, amb * vec3(0.55, 0.42, 0.33), smoothstep(0.006, -0.006, s));
             b = vP + R * ((-0.57 - vP.z) / R.z); s = min(rbox(b.xy - vec2(0.4, 1.485), vec2(0.125, 0.085), 0.045), rbox(b.xy - vec2(-0.4, 1.485), vec2(0.125, 0.085), 0.045)); col = mix(col, amb * vec3(1.05, 0.78, 0.55) * (0.8 + 2.0 * (b.y - 1.45)), smoothstep(0.005, -0.005, s));
           } else if (R.x * vK < 0.0) { // yan ayna: iç kenarda kendi gövdemiz
-            vec3 b = vP + R * ((0.90 * vK - vP.x) / R.x); vec3 body = b.y < 1.12 ? vec3(0.62, 0.045, 0.055) : b.y < 1.22 || b.y > 1.7 ? vec3(0.86, 0.85, 0.9) : vec3(0.06, 0.07, 0.13);
+            vec3 b = vP + R * ((0.90 * vK - vP.x) / R.x); vec3 body = b.y < 1.12 ? uBody : b.y < 1.22 || b.y > 1.7 ? vec3(0.86, 0.85, 0.9) : vec3(0.06, 0.07, 0.13);
             float k = smoothstep(-2.12, -2.09, b.z) * smoothstep(1.86, 1.83, b.y) * smoothstep(0.42, 0.46, b.y); col = mix(col, body * mix(0.75, 0.10, uNight) * (0.7 + 0.3 * smoothstep(0.5, 1.1, b.y)), k);
           }
           col *= 1.0 - 0.75 * smoothstep(-0.09, 0.0, d);                                          // pahlı kenar

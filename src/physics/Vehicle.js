@@ -1,6 +1,6 @@
 // Araç dinamiği: 4 bağımsız süspansiyon + lastik, çekiş, fren, gövde teması.
 // Yalnızca fizik; görsel model bu durumu okur, asla değiştirmez.
-import { clamp, lerp, moveToward } from '../core/math.js';
+import { clamp, lerp, moveToward, len2, len3 } from '../core/math.js';
 import { SNOW } from '../config.js';
 import { RigidBody } from './RigidBody.js';
 import { tireForce } from './TireModel.js';
@@ -23,6 +23,7 @@ export class Vehicle {
     this.upY = 1;
     this.airTime = 0;
     this.impact = 0;
+    this.winch = null;          // çekilen halat {x, y, z, L, rear, F}
     this.anchor = null;         // park tutuş noktası
     this.sink = SNOW.sinkRest;  // kara batma oranı
     this.fresh = 0;             // önündeki karın tazeliği (0..1)
@@ -60,7 +61,7 @@ export class Vehicle {
     const b = this.body, n = this.ground.normalAt(x, z, 1.4, V());
     // Önce yön, sonra zemin normaline yatırma
     const h = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) };
-    const l = Math.hypot(n.z, 1 + n.y, -n.x);
+    const l = len3(n.z, 1 + n.y, -n.x);
     const t = { x: n.z / l, y: 0, z: -n.x / l, w: (1 + n.y) / l };
     b.q.x = t.w * h.x + t.x * h.w + t.y * h.z - t.z * h.y;
     b.q.y = t.w * h.y - t.x * h.z + t.y * h.w + t.z * h.x;
@@ -78,7 +79,7 @@ export class Vehicle {
     }
     b.p.y += lift;
     for (const k of ['v', 'w', 'f', 't']) b[k].x = b[k].y = b[k].z = 0;
-    this.gear = 1; this.steer = 0; this.speed = 0; this.anchor = null; this.sink = SNOW.sinkRest;
+    this.gear = 1; this.steer = 0; this.speed = 0; this.winch = null; this.anchor = null; this.sink = SNOW.sinkRest;
   }
 
   heading() { const R = this.body.R; return Math.atan2(R[2], R[8]); }
@@ -95,13 +96,14 @@ export class Vehicle {
     this._steering(dt, controls.steer);
 
     b.f.y -= c.mass * this.gravity;
-    const vMag = Math.hypot(b.v.x, b.v.y, b.v.z);
+    const vMag = len3(b.v.x, b.v.y, b.v.z);
     b.f.x -= c.drag * vMag * b.v.x; b.f.y -= c.drag * vMag * b.v.y; b.f.z -= c.drag * vMag * b.v.z;
 
     this._snow(dt);
     for (const w of this.wheels) this._contact(w);
     this._suspension();
     this._tires(dt, drive, brake);
+    if (this.winch) this._winch(dt);
 
     // Hafif açısal sönüm: sayısal enerji artışını ve sonsuz dönmeyi engeller
     b.integrateVelocity(dt);
@@ -113,9 +115,22 @@ export class Vehicle {
     this.impact *= 1 - 4 * dt;
     this._hullGround(dt);
     this._obstacles(dt);
-    this._parkingHold(controls, dt);
+    if (this.winch) this.anchor = null; else this._parkingHold(controls, dt);
     b.integratePosition(dt);
     this._bounds();
+  }
+
+  /** Vincin tampondaki ucu (dünya, ağırlık merkezine göre). */
+  winchPoint(rear, out) { return this.body.toWorld(0, 0.72 - this.cfg.com.y, (rear ? -2.3 : 2.3) - this.cfg.com.z, out); }
+
+  /** Vinç: halat saniyede 1,3 m sarılır; gerginlik yay gibi, en çok 17 kN. Yalnızca çeker, itmez. */
+  _winch(dt) {
+    const w = this.winch, b = this.body, r = this.winchPoint(w.rear, this._a), dx = w.x - b.p.x - r.x, dy = w.y - b.p.y - r.y, dz = w.z - b.p.z - r.z, d = len3(dx, dy, dz), v = b.velocityAt(r, this._c), nx = dx / d, ny = dy / d, nz = dz / d;
+    if (w.L === undefined) w.L = d;
+    if (d - w.L < 0.45) w.L -= 1.3 * dt; // zorlanınca motor bekler
+    w.L = Math.min(w.L, d + 0.3); w.F = clamp((d - w.L) * 42000 - (v.x * nx + v.y * ny + v.z * nz) * 5000, 0, 17000); w.d = d;
+    b.addForceAt(nx * w.F, ny * w.F, nz * w.F, r);
+    if (d < 3.6) this.winch = null;
   }
 
   /** Derin kar: hıza bağlı batma, yarma direnci ve yan duvarların tutması. */
@@ -127,7 +142,7 @@ export class Vehicle {
     this.sink = moveToward(this.sink, goal, 0.12 * dt);
     this.fresh = this.ground.virgin = 0;
     if (this.upY < 0.4 || !this.wheels.some((w) => w.contact)) return;
-    const dir = this.speed < -0.2 ? -1 : 1, l = Math.hypot(R[2], R[8]) || 1, fx = R[2] / l, fz = R[8] / l;
+    const dir = this.speed < -0.2 ? -1 : 1, l = len2(R[2], R[8]) || 1, fx = R[2] / l, fz = R[8] / l;
     this.fresh = this.ground.virgin = this.ground.freshness(b.p.x, b.p.z, fx * dir, fz * dir, this.cfg.size.halfLength);
     const g = this.ground.wind, push = clamp((v - 1) / 4, 0, 1); b.f.x += g.x * push; b.f.z += g.z * push;
     if (v > 0.05) {
@@ -238,7 +253,7 @@ export class Vehicle {
         const f = b.toWorld(Math.sin(w.angle), 0, Math.cos(w.angle), this._b);
         const d = f.x * n.x + f.y * n.y + f.z * n.z;
         f.x -= n.x * d; f.y -= n.y * d; f.z -= n.z * d;
-        const l = 1 / (Math.hypot(f.x, f.y, f.z) || 1);
+        const l = 1 / (len3(f.x, f.y, f.z) || 1);
         f.x *= l; f.y *= l; f.z *= l;
         const sx = n.y * f.z - n.z * f.y, sy = n.z * f.x - n.x * f.z, sz = n.x * f.y - n.y * f.x;
 
@@ -278,7 +293,7 @@ export class Vehicle {
     const d = v.x * n.x + v.y * n.y + v.z * n.z;
     const t = this._e;
     t.x = v.x - n.x * d; t.y = v.y - n.y * d; t.z = v.z - n.z * d;
-    const vt = Math.hypot(t.x, t.y, t.z);
+    const vt = len3(t.x, t.y, t.z);
     if (vt < 1e-5) return;
     t.x /= -vt; t.y /= -vt; t.z /= -vt;
     const jt = Math.min(vt / b.invMassAlong(t, r), mu * jn);
@@ -310,7 +325,7 @@ export class Vehicle {
       const q = b.toLocal(dx, oy - b.p.y, dz, this._d);
       let px = clamp(q.x, cx - W, cx + W), py = clamp(q.y, lo, hi), pz = clamp(q.z, cz - L, cz + L);
       let nx = px - q.x, ny = py - q.y, nz = pz - q.z;
-      let dist = Math.hypot(nx, ny, nz), pen;
+      let dist = len3(nx, ny, nz), pen;
       if (dist > o.r) continue;
       if (dist < 1e-4) {
         // Merkez kutunun içinde: en yakın yan yüzden dışarı it
@@ -320,7 +335,7 @@ export class Vehicle {
       } else { nx /= dist; ny /= dist; nz /= dist; pen = o.r - dist; }
       const n = b.toWorld(nx, ny, nz, this._n), r = b.toWorld(px, py, pz, this._a);
       if (o.h) { // gövde: yalnızca yatay tepki
-        const l = Math.hypot(n.x, n.z) || 1;
+        const l = len2(n.x, n.z) || 1;
         n.x /= l; n.y = 0; n.z /= l;
       }
       this._resolve(r, n, pen, 0.25, dt);
@@ -331,7 +346,7 @@ export class Vehicle {
   _parkingHold({ throttle, brake }, dt) {
     const b = this.body, idle = throttle < 0.05 && (brake < 0.05 || this.gear > 0);
     const grounded = this.wheels.filter((w) => w.contact).length;
-    if (!idle || grounded < 3 || this.upY < 0.8 || Math.hypot(b.v.x, b.v.y, b.v.z) > 0.35) { this.anchor = null; return; }
+    if (!idle || grounded < 3 || this.upY < 0.8 || len3(b.v.x, b.v.y, b.v.z) > 0.35) { this.anchor = null; return; }
     // Statik sürtünme: durulan noktaya kritik sönümlü yatay bağ
     const a = this.anchor || (this.anchor = { x: b.p.x, z: b.p.z });
     const k = Math.min(1, 14 * dt);

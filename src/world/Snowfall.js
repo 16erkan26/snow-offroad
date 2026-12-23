@@ -1,6 +1,7 @@
 // Kamera etrafında sarmalanan sürekli kar yağışı. Tek draw call, tamamı GPU'da.
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math.js';
+import { MOOD } from './atmosphere.js';
 
 const BOX = [44, 26, 44];
 
@@ -14,11 +15,11 @@ export class Snowfall {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setAttribute('seed', new THREE.BufferAttribute(a, 2));
-    this.u = { t: { value: 0 }, wind: { value: new THREE.Vector2() }, storm: { value: 0 }, cam: { value: new THREE.Vector3() }, box: { value: new THREE.Vector3(...BOX) }, px: { value: 1 }, nearCut: { value: 1.2 }, cover: { value: 0 } };
+    this.u = { t: { value: 0 }, wind: { value: new THREE.Vector2() }, storm: { value: 0 }, cam: { value: new THREE.Vector3() }, box: { value: new THREE.Vector3(...BOX) }, px: { value: 1 }, nearCut: { value: 1.2 }, cover: { value: 0 }, uNight: MOOD.night, uCar: { value: new THREE.Vector3() }, uDir: { value: new THREE.Vector3(0, 0, 1) }, uLamp: { value: 0 } };
     const m = new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false,
       vertexShader: `
-        attribute vec2 seed; uniform float t, px, nearCut, cover, storm; uniform vec2 wind; uniform vec3 cam, box; varying float vA; varying vec3 vS;
+        attribute vec2 seed; uniform float t, px, nearCut, cover, storm; uniform vec2 wind; uniform vec3 cam, box, uCar, uDir; uniform float uNight, uLamp; varying float vA, vL; varying vec3 vS;
         void main(){
           vec3 q = position;
           q.y -= t * (1.5 + seed.x * 1.3);
@@ -32,11 +33,12 @@ export class Snowfall {
           vec2 dir = (mat3(viewMatrix) * vec3(11.0, -2.2, 4.0)).xy; float dl = length(dir) / 11.9; // rüzgârın ekrandaki yönü
           vS = vec3(normalize(dir + 1e-4), 1.0 + storm * 1.7 * dl); gl_PointSize *= mix(1.0, vS.z, 0.75);
           vA = smoothstep(nearCut, nearCut + 1.2, d) * (1.0 - smoothstep(box.x * 0.3, box.x * 0.5, d)) * 0.9 * (1.0 - cover);
+          vec3 e = q - uCar; float ah = dot(e, uDir), side = length(e - uDir * ah); vL = uLamp * smoothstep(0.4, 1.6, ah) * smoothstep(22.0, 6.0, ah) * smoothstep(1.35, 0.65, side / (1.0 + ah * 0.30)); // far ışığında parlayan taneler
           if (vA <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: `
-        varying float vA; varying vec3 vS;
-        void main(){ vec2 p = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y); float r = length(vec2(dot(p, vS.xy), dot(p, vec2(-vS.y, vS.x)) * vS.z)); float a = smoothstep(0.5, 0.2, r) * vA; if (a < 0.02) discard; gl_FragColor = vec4(vec3(1.0), a * 0.95);
+        varying float vA, vL; varying vec3 vS; uniform float uNight;
+        void main(){ vec2 p = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y); float r = length(vec2(dot(p, vS.xy), dot(p, vec2(-vS.y, vS.x)) * vS.z)); float a = smoothstep(0.5, 0.2, r) * vA; if (a < 0.02) discard; gl_FragColor = vec4(mix(vec3(1.0), vec3(0.50, 0.58, 0.82), uNight * 0.85) + vec3(1.5, 1.15, 0.7) * vL, a * 0.95);
 #include <colorspace_fragment>
 }`,
     });
@@ -46,6 +48,8 @@ export class Snowfall {
     scene.add(this.points);
   }
 
+  /** Aracın farı: konum, ileri yön (birim), güç. */
+  light(pos, dir, k, cam) { this.u.uCar.value.set(pos.x - cam.x, pos.y + 0.9 - cam.y, pos.z - cam.z); this.u.uDir.value.copy(dir); this.u.uLamp.value = k; }
   setCount(n) { this.count = n; }
 
   /** inside: 0..1 araç içi; kabine kar girmesini önler. */

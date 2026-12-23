@@ -10,7 +10,7 @@ import { SKY_GLSL, PAL, MOOD } from '../world/atmosphere.js';
 import { WAVES } from '../world/path.js';
 import { NOISE, NOISE_N } from '../world/noise.js';
 import { TEX } from '../world/textures.js';
-import { toHalf } from '../core/math.js';
+import { toHalf, len2 } from '../core/math.js';
 
 const LODS = [1, 2, 4, 8], SKIRT = 16, GLOWS = 8, ORG = 1024;
 const PATCH_N = 96;            // her düzeyde kenar başına hücre
@@ -299,7 +299,9 @@ if (gIce > 0.0) {
     vec2 a = vec2(abs(l.x) - 0.7, l.y + 2.35);
     totalEmissiveRadiance += vec3(1.0, 0.08, 0.05) * uCarFx.y * exp(-dot(a, a) * 0.9) * diffuseColor.rgb;
     if (l.y > 1.5) { float w = 0.7 + (l.y - 2.0) * 0.3; float s = abs(l.x) / w;
-      totalEmissiveRadiance += vec3(1.0, 0.72, 0.4) * uCarFx.z * exp(-s * s * 1.6) * smoothstep(1.8, 3.6, l.y) / (1.0 + l.y * l.y * 0.018) * diffuseColor.rgb * 0.5; }
+      totalEmissiveRadiance += vec3(1.0, 0.72, 0.4) * uCarFx.z * exp(-s * s * 1.6) * smoothstep(1.8, 3.6, l.y) / (1.0 + l.y * l.y * 0.018) * diffuseColor.rgb * 0.5;
+      if (uNight > 0.05 && uCarFx.z > 0.1 && s < 2.2) { vec2 sc = vWp.xz * 30.0, id = floor(sc); float q = h21(id + 71.0); // farda tek tek parıldayan kar
+        if (q > 0.93) totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * uNight * uCarFx.z * pow(0.5 + 0.5 * sin(h21(id) * 60.0 + dot(V, vec3(63.0, 37.0, 51.0)) + dot(uCar.xy, vec2(5.0, 7.0))), 14.0) * smoothstep(0.38, 0.05, length(fract(sc) - 0.5)) * exp(-s * s) * smoothstep(20.0, 5.0, l.y) * smoothstep(1.8, 3.6, l.y); } }
     vec2 q = abs(l) - vec2(0.7, 1.95);
     diffuseColor.rgb *= 1.0 - 0.3 * exp(-pow(length(max(q, 0.0)), 2.0) * 5.0);
   } }
@@ -353,11 +355,11 @@ for (int i = 0; i < ${GLOWS}; i++) {
     _f.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const t of this.tiles) {
       const { hf, mesh } = t, L = hf.size, tx = hf.cx - hf.slots / 2 + t.i, tz = hf.cz - hf.slots / 2 + t.j, x = tx * L, z = tz * L, s = hf.slot(tx, tz) * 2, lo = hf.range[s], hi = hf.range[s + 1];
-      _s.center.set(x + L / 2, (lo + hi) / 2, z + L / 2); _s.radius = Math.hypot(L * 0.72, (hi - lo) / 2 + 6);
+      _s.center.set(x + L / 2, (lo + hi) / 2, z + L / 2); _s.radius = len2(L * 0.72, (hi - lo) / 2 + 6);
       const hidden = hf !== n && x >= x0 && z >= z0 && x + L <= x0 + w && z + L <= z0 + w;
       if (!(mesh.visible = !hidden && _f.intersectsSphere(_s))) continue;
       if (mesh.position.x !== x || mesh.position.z !== z) { mesh.position.set(x, 0, z); mesh.updateMatrix(); mesh.matrixWorldNeedsUpdate = true; }
-      const d = Math.hypot(Math.max(x - cam.x, 0, cam.x - x - L), Math.max(z - cam.z, 0, cam.z - z - L)) / lod;
+      const d = len2(Math.max(x - cam.x, 0, cam.x - x - L), Math.max(z - cam.z, 0, cam.z - z - L)) / lod;
       mesh.geometry = this.geos[hf === n ? (d < 45 ? 0 : d < 190 ? 1 : 2) : d < 900 ? 1 : 2];
     }
   }

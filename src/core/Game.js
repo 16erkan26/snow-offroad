@@ -8,10 +8,11 @@ import { Colliders } from '../physics/Colliders.js';
 import { PhysicsRunner, S } from '../physics/PhysicsRunner.js';
 import { Environment } from '../world/Environment.js';
 import { installFog, MOOD } from '../world/atmosphere.js';
-import { trailFrame, routeLength } from '../world/path.js';
+import { trailFrame, trailOffset, routeLength } from '../world/path.js';
 import { regionAt, REGION } from '../world/regions.js';
 import { World } from '../world/World.js';
 import { WorldView } from '../world/WorldView.js';
+import { roadFrame } from '../world/roads.js';
 import { loadTrip, saveTrip, loadView, saveView } from './Save.js';
 import { LAYER, onlyMain } from './layers.js';
 import { Weather } from '../world/Weather.js';
@@ -25,10 +26,15 @@ import { Input } from '../input/Input.js';
 import { Hud, km, showError } from '../ui/Hud.js';
 import { Photo } from '../ui/Photo.js';
 import { Journal } from '../ui/Journal.js';
+import { Garage } from '../ui/Garage.js';
+import { Living } from '../world/Living.js';
+import { CabinState } from '../vehicle/CabinState.js';
+import { WinchView, findAnchor } from '../vehicle/WinchView.js';
 import { Quality } from './Quality.js';
 import { SoundHost } from '../audio/SoundHost.js';
 import { PostFX, hdrSupported } from './PostFX.js';
 
+const _v = new THREE.Vector3();
 const START = 26; // yolculuğun başladığı yer (m)
 
 export class Game {
@@ -61,6 +67,7 @@ export class Game {
     this.weather = new Weather(Date.now() & 0xffff);
     this.fauna = new FaunaView(this.scene, this.world, this.colliders);
     this.spray = new SnowSpray(this.scene);
+    this.living = new Living(this.scene, this.world, this.snowField, this.colliders, this.spray); this.winchView = new WinchView(this.scene);
     this.suv = new SuvView(this.scene, VEHICLE, this.env.envMap, hdr);
     this.physics = new PhysicsRunner(PHYSICS, VEHICLE, this.snowField, this.colliders);
     this.rig = new CameraRig(this.camera, this.snowField); this.rig.setFov(this.look.fov); this.rig.wide = this.rig.wideTarget;
@@ -70,7 +77,8 @@ export class Game {
     this.audio = new SoundHost();
     this.photo = new Photo(this);
     this.journal = new Journal(this, loadTrip());
-    this._bind();
+    this.garage = new Garage(this); this.cabin = new CabinState(this.audio.settings.station); this.hornT = 0;
+    this._screenFn = () => this._screen(); this._bind();
 
     const trip = loadTrip();
     this.placeOnRoad(trip ? trip.z : START, trip ? trip.dir : 1);
@@ -91,16 +99,18 @@ export class Game {
     this.input.on('reset', reset);
     this.input.on('fov', () => { if (!this.playing || this.paused) return; const o = ['dar', 'normal', 'genis'], v = o[(o.indexOf(this.look.fov) + 1) % 3]; this.setView('fov', v); this.hud.toast(`Görüş açısı: ${{ dar: 'dar', normal: 'normal', genis: 'geniş' }[v]}`); });
     for (const id of ['gfx', 'fov']) { this.hud.choose(id, id === 'gfx' ? this.quality.mode : this.look.fov); $(id).addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) this.setView(id, v); }); }
-    this.input.on('start', () => (this.photo.on || this.journal.isOpen ? null : this.paused ? this.setPaused(false) : this.start()));
-    this.input.on('pause', () => { if (this.photo.on) this.photo.close(); else if (this.journal.isOpen) this.journal.close(); else this.setPaused(!this.paused); });
-    this.input.on('photo', () => (this.photo.on ? this.photo.close() : this.journal.isOpen || this.photo.open()));
+    this.input.on('start', () => (this.photo.on || this.journal.isOpen || this.garage.on ? null : this.paused ? this.setPaused(false) : this.start()));
+    this.input.on('pause', () => { if (this.garage.on) this.garage.close(); else if (this.photo.on) this.photo.close(); else if (this.journal.isOpen) this.journal.close(); else this.setPaused(!this.paused); });
+    this.input.on('photo', () => (this.garage.on ? null : this.photo.on ? this.photo.close() : this.journal.isOpen || this.photo.open()));
     $('pause').addEventListener('click', () => this.setPaused(true));
     $('resume').addEventListener('click', () => this.setPaused(false));
     $('restart').addEventListener('click', () => this.restart());
     document.addEventListener('visibilitychange', () => document.hidden && this.setPaused(true));
     this.input.on('keyboard', () => this.hud.setTouch(false));
     addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.hud.setTouch(true); }, { capture: true });
-    this.input.drag(this.renderer.domElement, (x, y) => this.rig.look(x, y), (on) => { this.rig.dragging = on; });
+    this.input.drag(this.renderer.domElement, (x, y) => this.rig.look(x, y), (on) => { this.rig.dragging = on; }, (x, y) => this._tap(x, y));
+    [...$('keys').children].forEach((b, k) => b.addEventListener('click', () => this.press(k))); this.input.on('key', (k) => this.press(k)); this.input.on('horn', (on) => this.horn(on)); this.input.on('winch', () => this.winch()); $('winch').addEventListener('click', () => this.winch());
+    const h = $('horn'); h.addEventListener('pointerdown', (e) => { e.preventDefault(); try { h.setPointerCapture(e.pointerId); } catch { /* önemsiz */ } this.horn(true); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) h.addEventListener(n, () => this.horn(false)); h.addEventListener('keydown', (e) => { if (e.code === 'Enter' && !e.repeat) { this.horn(true); setTimeout(() => this.horn(false), 350); } });
     $('cam').addEventListener('click', (e) => { toggle(); e.currentTarget.blur(); });
     for (const id of ['sound', 'music']) { this.hud.pref(id, this.audio.settings[id]); $(id).addEventListener('click', () => this.hud.pref(id, this.audio.toggle(id))); }
     addEventListener('pointerdown', () => this.audio.poke(), { capture: true });
@@ -114,7 +124,7 @@ export class Game {
     window.visualViewport?.addEventListener('resize', rs);
     // iPhone Safari: yakınlaştırma, kaydırma ve uzun basma menüsü oyunu bozmasın
     for (const n of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu', 'selectstart']) document.addEventListener(n, (e) => { if (e.target.id !== 'shotImg') e.preventDefault(); }, { passive: false });
-    document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('#bookList, #zoom')) e.preventDefault(); }, { passive: false });
+    document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('#bookList, #zoom, #garageBody')) e.preventDefault(); }, { passive: false });
     this.renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this._contextLost(); });
     this.renderer.domElement.addEventListener('webglcontextrestored', () => this._contextBack());
   }
@@ -134,7 +144,7 @@ export class Game {
 
   start() {
     if (this.playing) return;
-    this.playing = true;
+    this.playing = true; this.garage.close();
     this.audio.start(); this.audio.ignite();
     this.crank = this.audio.settings.sound ? 1.15 : 0; // motor tutuşana kadar gaz işlemez
     this.input.enabled = true;
@@ -194,7 +204,36 @@ export class Game {
 
   toggleCamera() {
     if (!this.playing || this.paused) return;
-    this.hud.camera(this.rig.toggle());
+    const m = this.rig.toggle(); if (m === 1 && !this.told) { this.told = true; this.hud.camera(m, 'Ekrandaki simgelere dokun'); } else this.hud.camera(m);
+  }
+
+  /** Araç içindeki düğmeler: 0 radyo, 1 silecek, 2 far, 3 ısıtma. */
+  press(k) {
+    if (!this.playing || this.paused) return;
+    this.hud.toast(this.cabin.press(k)); this.audio.sound?.click(); if (k === 0) { this.audio.station(this.cabin.radio); this.hud.pref('music', this.audio.settings.music); } this.suv.live.next = 0;
+  }
+  /** Ekrana kısa dokunuş: kabindeyken en yakın düğme ya da direksiyon göbeği (korna). */
+  _tap(x, y) {
+    if (!this.playing || this.paused || this.rig.inside < 0.9) return;
+    let best = -1, bd = 1; const at = (v, r, k) => { v.project(this.camera); if (v.z > 1) return; const d = Math.hypot((v.x * 0.5 + 0.5) * this.w - x, (0.5 - v.y * 0.5) * this.h - y) / r; if (d < bd) { bd = d; best = k; } };
+    for (let k = 0; k < 4; k++) at(this.suv.live.keyAt(k, _v), 36, k); at(this.suv.steering.getWorldPosition(_v), 40, 4);
+    if (best === 4) { this.horn(true); setTimeout(() => this.horn(false), 320); } else if (best >= 0) this.press(best);
+  }
+  horn(on) {
+    on = on && this.playing && !this.paused; document.getElementById('horn').classList.toggle('on', !!on); this.audio.sound?.horn(on); if (on) this.hornT = 0.4;
+  }
+  /** Vinç: en uygun ağaca bağla ya da bırak. */
+  winch() {
+    if (!this.playing || this.paused) return; const v = this.physics.vehicle; if (v.winch) { v.winch = null; this.hud.toast('Vinç bırakıldı'); return; }
+    const a = findAnchor(this.colliders, v, (x, z) => this.snowField.heightAt(x, z)); if (!a) { this.hud.toast('Yakında bağlanacak ağaç yok'); return; }
+    v.winch = a; this.hud.toast(a.rear ? 'Vinç arkadaki ağaca bağlandı' : 'Vinç ağaca bağlandı');
+  }
+  /** Vinç düğmesi yalnızca işe yarayacağı zaman görünür. */
+  _winchHint(dt, pos, v) {
+    const w = this.physics.vehicle; if (this.pulled && !w.winch) this.hud.stuckT = 0; this.pulled = !!w.winch; if (w.winch) { this.hud.winch(true); return; }
+    if ((this.winchT = (this.winchT || 0) - dt) > 0) return; this.winchT = 0.4;
+    const off = Math.min(Math.abs(trailOffset(pos.x, pos.z)), Math.abs(this.world.sideOffset(pos.x, pos.z))) > 7, need = v < 1.2 && w.upY > 0.6 && (this.hud.stuckT > 1.2 || (off && this.snowField.depthAt(pos.x, pos.z) > 0.4));
+    this.hud.winch(need && findAnchor(this.colliders, w, () => 0) ? false : null);
   }
 
   /** Aracı bulunduğu yerde tekerleklerinin üstüne koyar. */
@@ -252,26 +291,32 @@ export class Game {
     this.physics.stampSnow();
     this._stream(st, dt);
     const px = this.h * this.pr;
-    this.weather.update(dt);
-    this.snowField.setWeather(dt, this.weather, MOOD.night.value, this.world.coverAt(this.physics.vehicle.body.p.z)); this.terrain.uniforms.uCover.value = this.snowField.cover;
-    this.suv.rpm = this.audio.sound?.rpm; this.suv.update(st, dt, this.rig.inside, px, this.camera.fov, (1 - this.world.coverAt(this.camera.position.z)) * (0.55 + 0.35 * this.weather.snow + 0.1 * this.weather.storm), () => this._screen(), this.rig.head);
+    this.weather.update(dt); if (this.weather.alert) { this.weather.alert = false; if (this.playing) this.hud.toast('Tipi bastırıyor!', true); }
+    this.suv.lamp = this.cabin.beam(MOOD.night.value, this.suv.barOn);
+    this.snowField.setWeather(dt, this.weather, MOOD.night.value, this.world.coverAt(this.physics.vehicle.body.p.z, this.physics.vehicle.body.p.x)); this.terrain.uniforms.uCover.value = this.snowField.cover;
+    this.suv.rpm = this.audio.sound?.rpm; this.suv.update(st, dt, this.rig.inside, px, this.camera.fov, (1 - this.world.coverAt(this.camera.position.z, this.camera.position.x)) * (0.55 + 0.35 * this.weather.snow + 0.1 * this.weather.storm), this._screenFn, this.rig.head, this.cabin, this.suv.lamp * MOOD.night.value * (0.035 + 0.16 * this.weather.snow + 0.2 * this.weather.storm));
     this.rig.update(dt, this.suv.root, st);
     const pos = this.suv.root.position, v = Math.abs(st[S.SPEED]), night = MOOD.night.value;
     this.terrain.setCar({
       pos, heading: this.physics.vehicle.heading(),
-      bow: 0.08 + 0.13 * st[S.FRESH] * Math.min(1, v / 5), brake: (0.25 + this.suv.brake * 0.9) * (1 - 0.5 * night), lamp: 0.7 + 1.6 * night,
+      bow: 0.08 + 0.13 * st[S.FRESH] * Math.min(1, v / 5), brake: (0.25 + this.suv.brake * 0.9) * (1 - 0.5 * night), lamp: this.suv.lamp,
       snow: Math.min(1, this.snowField.depthAt(pos.x, pos.z)) * (st[S.UP] > 0.6 ? 1 : 0),
     });
+    this.view.setCut(this.camera, pos, this.photo?.on || this.rig.attached > 0.3 ? 0 : 1);
     this.view.update(dt, this.camera, px, this.env, this.terrain, pos, force, this.weather);
+    const near = trailOffset(pos.x, pos.z), head = this.physics.vehicle.heading(); if (this.hornT > 0) this.hornT -= dt; this.fauna.sim.horn = this.hornT > 0;
+    this.living.update(dt, pos, { night, storm: this.weather.storm, px, fov: this.camera.fov, horn: this.hornT > 0, off: near, v, dir: Math.cos(head - trailFrame(pos.z).heading) < 0 ? -1 : 1 }); this.view.extra = this.living.sim.on ? this.living.glow : null;
+    this.cabin.update(dt, { night, storm: this.weather.storm, snowing: 0.4 + 0.6 * this.weather.snow }); this.winchView.update(this.physics.vehicle, this.suv.root); if (dt > 0) this._winchHint(dt, pos, v);
+    this.snow.light(pos, _v.set(0, 0, 1).applyQuaternion(this.suv.root.quaternion), this.suv.lamp * night * 0.45, this.camera.position);
     this.fauna.update(dt, { x: pos.x, z: pos.z, h: this.physics.vehicle.heading(), v: st[S.SPEED] });
     this.terrain.update(this.camera, dt);
     this.env.update(this.camera, pos, dt);
-    this.snow.update(dt, this.camera, px, this.rig.inside, this.world.coverAt(this.camera.position.z), this.weather);
+    this.snow.update(dt, this.camera, px, this.rig.inside, this.world.coverAt(this.camera.position.z, this.camera.position.x), this.weather);
     this.spray.update(dt, st, this.suv.root, px, this.camera.fov, this.camera);
     this.audio.update(dt, st, () => this._hearing(pos, night));
     const c = this.input.controls;
     this.hud.update(st, dt, this.quality, c.throttle > 0.5 || c.brake > 0.5);
-    this.hud.edge(night, this.rig.inside);
+    this.hud.keys(this.rig.inside > 0.9, this.cabin); this.hud.edge(night, this.rig.inside);
     this.hud.place(pos.z, regionAt(pos.z), routeLength(pos.z), this.playing);
     if (this.playing && dt > 0) this.journal.update(dt, pos.z, v);
     if (this.playing && (this.saveT = (this.saveT || 0) + dt) > 5) { this.saveT = 0; this.save(); }
@@ -289,13 +334,19 @@ export class Game {
     const v = this.physics.vehicle, cam = this.camera.position; let fall = 999;
     for (const s of this.world.near(pos.z, 60)) if (s.kind === 'chasm') fall = Math.min(fall, Math.hypot(cam.x - s.x - s.lx * s.side * 55, cam.z - s.zz - s.lz * s.side * 55));
     const w = this.suv.live.t, wipe = w < (this._w ?? 0); this._w = w;
-    return { inside: this.rig.inside > 0.5, night, depth: this.snowField.depthAt(pos.x, pos.z), deck: this.snowField.onWood(pos.x, pos.z), fall, impact: v.impact, bump: Math.abs(this.rig.head.ay), cover: this.world.coverAt(cam.z), wipe, storm: this.weather.storm, flap: this.fauna.sim.flap };
+    return { inside: this.rig.inside > 0.5, night, depth: this.snowField.depthAt(pos.x, pos.z), deck: this.snowField.onWood(pos.x, pos.z), fall, impact: v.impact, bump: Math.abs(this.rig.head.ay), cover: this.world.coverAt(cam.z, cam.x), wipe, storm: this.weather.storm, flap: this.fauna.sim.flap, cry: this.living.cry, winch: v.winch ? 0.2 + (v.winch.F || 0) / 17000 : 0, plow: this.living.sim.on ? { d: this.living.sim.near ?? 200, v: this.living.sim.v, honk: this.living.sim.honk } : null };
   }
 
   /** Araçtaki yol ekranının bilgisi. */
   _screen() {
     const v = this.physics.vehicle, pos = v.body.p, heading = v.heading(), r = regionAt(pos.z), back = Math.cos(heading - trailFrame(pos.z).heading) < 0;
-    return { pos, heading, name: r.name, route: km(routeLength(pos.z)), next: km(back ? pos.z - r.z0 : r.z0 + REGION - pos.z) };
+    return { pos, heading, name: r.name, route: km(routeLength(pos.z)), next: km(back ? pos.z - r.z0 : r.z0 + REGION - pos.z), ...this._side(r.road) };
+  }
+
+  /** Yan yolun ekrandaki çizgisi (bölge başına bir kez hesaplanır). */
+  _side(R) {
+    if (!R) return null; if (this._sr !== R) { this._sr = R; const road = []; for (let z = R.a; z <= R.b; z += 14) road.push([roadFrame(R, z).x, z]); this._sl = { road, goal: [roadFrame(R, R.at).x, R.at] }; }
+    return this._sl;
   }
 
   /** Dünyayı aracın gittiği yöne doğru, kare bütçesiyle üret. */
@@ -322,8 +373,8 @@ export class Game {
       const real = this.last ? (now - this.last) / 1000 : 1 / 60;
       this.last = now;
       // Duraklatılınca görüntü değişmez: pil ve ısı için yalnızca gerekince (ve güvence olarak saniyede bir) çizilir
-      if (this.paused && !this.photo.on) { if (!this.dirty && now - this.drawn < 1000) return; } else this.quality.frame(real);
-      if (!this.paused) this.tick(Math.min(real, 0.1)); else if (this.photo.on) this.tick(0);
+      if (this.paused && !this.photo.on && !this.garage.on) { if (!this.dirty && now - this.drawn < 1000) return; } else this.quality.frame(real);
+      if (!this.paused) this.tick(Math.min(real, 0.1)); else if (this.photo.on || this.garage.on) this.tick(0);
       this.draw(); this.drawn = now; this.dirty = false;
       if (this.journal.want != null) this.journal.snap(this.renderer.domElement);
     };

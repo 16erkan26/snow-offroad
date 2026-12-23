@@ -1,7 +1,7 @@
 // Tüm ayarlanabilir değerler tek yerde. Birimler SI (m, kg, s, N).
 // Koordinatlar: +Y yukarı, araç ileri yönü +Z, aracın solu +X.
 
-export const VERSION = 'v11';
+export const VERSION = 'v12';
 
 export const WORLD = {
   seed: 2026,

@@ -3,6 +3,7 @@
 // "Yan uzaklık" o: yolun solu (+X) pozitif, sağı negatif. Three.js'e bağımlı değildir.
 
 /** [genlik, dalga boyu / 2π, faz] */
+import { len2 } from '../core/math.js';
 export const WAVES = [[88, 330, 0.4], [40, 139, 2.6], [8, 67, 1.1]];
 
 export function trailX(z) { let x = 0; for (const [a, l, p] of WAVES) x += a * Math.sin(z / l + p); return x; }
@@ -11,10 +12,10 @@ export function trailDDX(z) { let d = 0; for (const [a, l, p] of WAVES) d -= (a 
 
 /** Konum, ilerleme yönü (fx,fz), sol yön (lx,lz), pusula açısı. */
 export function trailFrame(z) {
-  const d = trailDX(z), c = 1 / Math.hypot(1, d), fx = d * c, fz = c;
+  const d = trailDX(z), c = 1 / len2(1, d), fx = d * c, fz = c;
   return { x: trailX(z), z, fx, fz, lx: fz, lz: -fx, heading: Math.atan2(fx, fz) };
 }
-export function trailOffset(x, z) { return (x - trailX(z)) / Math.hypot(1, trailDX(z)); }
+export function trailOffset(x, z) { return (x - trailX(z)) / len2(1, trailDX(z)); }
 
 /** Verilen z çevresinde yolun en düz yeri: köprüler buraya kurulur. */
 export function straightest(z, range = 150) {
@@ -27,7 +28,7 @@ export function straightest(z, range = 150) {
 const STEP = 32, arc = [0];
 export function routeLength(z) {
   const a = Math.abs(z), s = Math.sign(z) || 1, k = Math.floor(a / STEP);
-  const f = (q) => Math.hypot(1, trailDX(s * q));
+  const f = (q) => len2(1, trailDX(s * q));
   while (arc.length <= k + 1) { const i = arc.length - 1; arc.push(arc[i] + f((i + 0.5) * STEP) * STEP); }
   return arc[k] + (arc[k + 1] - arc[k]) * (a / STEP - k);
 }

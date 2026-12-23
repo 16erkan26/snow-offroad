@@ -19,8 +19,8 @@ export class Hud {
     this.touch = on;
     document.body.classList.toggle('keys', !on);
     $('help').innerHTML = on
-      ? 'Solda direksiyon, sağda gaz ve fren.<br>Durunca frene basılı tut: geri vites.<br>Etrafa bakmak için ekranı kaydır.'
-      : '<kbd>W</kbd> gaz &nbsp;<kbd>S</kbd> fren / geri &nbsp;<kbd>A</kbd> <kbd>D</kbd> direksiyon<br><kbd>C</kbd> kamera &nbsp;<kbd>V</kbd> görüş açısı &nbsp;<kbd>R</kbd> aracı düzelt &nbsp;<kbd>P</kbd> duraklat &nbsp;<kbd>F</kbd> fotoğraf<br>Etrafa bakmak için fareyle sürükle.';
+      ? 'Solda direksiyon, sağda gaz ve fren.<br>Durunca frene basılı tut: geri vites.<br>Etrafa bakmak için ekranı kaydır.<br>Araç içinde ekrandaki simgelere dokun.'
+      : '<kbd>W</kbd> gaz &nbsp;<kbd>S</kbd> fren / geri &nbsp;<kbd>A</kbd> <kbd>D</kbd> direksiyon<br><kbd>C</kbd> kamera &nbsp;<kbd>V</kbd> görüş açısı &nbsp;<kbd>R</kbd> aracı düzelt &nbsp;<kbd>P</kbd> duraklat &nbsp;<kbd>F</kbd> fotoğraf<br><kbd>H</kbd> korna &nbsp;<kbd>X</kbd> vinç &nbsp;<kbd>1</kbd>–<kbd>4</kbd> radyo, silecek, far, ısıtma<br>Etrafa bakmak için fareyle sürükle.';
   }
 
   /** Kayıtlı yolculuk varsa (metre) menü kaldığı yerden devam önerir. */
@@ -44,13 +44,22 @@ export class Hud {
     const m = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), c = m(m([172, 176, 225], [72, 92, 166], night), m([50, 42, 63], [20, 20, 41], night), inside).map((v) => Math.round(v / 3) * 3).join();
     if (this.last.edge !== c) { this.last.edge = c; document.documentElement.style.backgroundColor = document.body.style.backgroundColor = `rgb(${c})`; }
   }
-  camera(mode) { $('cam').setAttribute('aria-label', ['Sürücü kamerasına geç', 'Kaput kamerasına geç', 'Takip kamerasına geç'][mode]); this.toast(['Takip kamerası', 'Sürücü kamerası', 'Kaput kamerası'][mode]); }
+  camera(mode, tip) { $('cam').setAttribute('aria-label', ['Sürücü kamerasına geç', 'Kaput kamerasına geç', 'Takip kamerasına geç'][mode]); this.toast(tip || ['Takip kamerası', 'Sürücü kamerası', 'Kaput kamerası'][mode], !!tip); }
   /** Üstte kısa süre görünen bilgi. */
-  toast(text) { const e = $('toast'); e.textContent = text; e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); }
+  toast(text, long = false) { const e = $('toast'); e.textContent = text; e.classList.toggle('long', long); e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); }
   /** Seçenek grubunda seçili düğmeyi işaretler. */
   choose(id, value) { for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-checked', b.dataset.v === value); }
   pref(id, on) { $(id).setAttribute('aria-checked', on); }
   pause(on) { $('paused').hidden = !on; document.body.classList.toggle('held', on); }
+
+  /** Kabindeki dört düğmenin dokunmatik kopyası. */
+  keys(show, cabin) {
+    show = show && this.touch; if (this.last.keys !== show) { this.last.keys = show; $('keys').hidden = !show; } if (!show) return;
+    let m = 0; for (let k = 0; k < 4; k++) m |= cabin.lit(k) << k; if (this.last.lit !== m) { this.last.lit = m; [...$('keys').children].forEach((b, k) => b.setAttribute('aria-pressed', !!(m >> k & 1))); }
+  }
+
+  /** Vinç düğmesi: null gizli, false hazır, true çekiyor. */
+  winch(s) { if (this.last.winch === s) return; this.last.winch = s; const b = $('winch'); b.hidden = s === null; b.textContent = s ? 'Vinci bırak' : 'Vinç'; }
 
   _set(id, v) { if (this.last[id] !== v) { this.last[id] = v; $(id).textContent = v; } }
 

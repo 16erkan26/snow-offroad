@@ -10,7 +10,7 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Eule
 class Rig {
   constructor() { this.b = new MeshBuilder(); this.limb = []; }
   part(limb, fn) { const a = this.b.pos.length / 3; fn(this.b); for (let i = a; i < this.b.pos.length / 3; i++) this.limb.push(...limb); }
-  build() { const g = this.b.build(60); g.setAttribute('limb', new THREE.Float32BufferAttribute(this.limb, 4)); return g; }
+  build() { const g = this.b.build(60, true); g.setAttribute('limb', new THREE.Float32BufferAttribute(this.limb, 4)); return g; }
 }
 const ball = (b, x, y, z, r, s, color, rx = 0, seg = 9) => b.add(new THREE.SphereGeometry(r, seg, Math.max(5, seg - 2)), color, { p: [x, y, z], s, r: [rx, 0, 0] }, true);
 

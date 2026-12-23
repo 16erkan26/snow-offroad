@@ -7,10 +7,11 @@ import { region, REGION, nightAt, blendAt } from './regions.js';
 import { MOOD, PAL, CLOCK, REFLECT_GLSL } from './atmosphere.js';
 import { NOISE } from './noise.js';
 import { Vapor } from './Vapor.js';
-import { detail } from './detail.js';
+import { detail, CUT } from './detail.js';
 import { lerp } from '../core/math.js';
 
 const REACH = 7;                                      // ileri ve geri dilim sayısı (~900 m)
+const _c = new THREE.Vector3();
 const ROCK = { buzul: 0x6aa6e0, kaya: 0x9c7480, kanyon: 0x66709c, gecit: 0x59628c };
 
 export class WorldView {
@@ -23,7 +24,7 @@ export class WorldView {
     this._materials();
     this.sets = {}; this.list = [];
     for (const [name, p] of Object.entries(buildPrefabs())) {
-      this.sets[name] = p.parts.map((q) => { const s = new InstancedLOD(scene, this.mats[q.mat], q.levels, p.radius, this.fades[q.mat]); s.tree = p.tree; this.list.push(s); return s; });
+      this.sets[name] = p.parts.map((q) => { const s = new InstancedLOD(scene, this.mats[q.mat], q.levels, p.radius, this.fades[q.mat], undefined, this.close[q.mat]); s.tree = p.tree; this.list.push(s); return s; });
     }
     this.rear = this.list.map((s) => s.twin());
     this.boardGeo = new THREE.PlaneGeometry(2.95, 1.25);
@@ -32,11 +33,12 @@ export class WorldView {
   _materials() {
     const L = (o) => new THREE.MeshLambertMaterial({ vertexColors: true, ...o });
     const m = (this.mats = {
-      lam: detail(L()), lam2: detail(L({ side: THREE.DoubleSide })), pine: detail(L(), { sway: true, time: this.u.uTime }), glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
+      lam: detail(L()), lam2: detail(L({ side: THREE.DoubleSide })), pine: detail(L(), { sway: true, time: this.u.uTime }), pineNear: detail(L(), { sway: true, time: this.u.uTime, cut: true }), glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
       ice: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.05, emissive: 0x4a78c8, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
       iceIn: L({ side: THREE.DoubleSide }), water: L({ side: THREE.DoubleSide }), pool: new THREE.MeshBasicMaterial({ vertexColors: true }),
     });
-    this.fades = { lam: detail(L(), { fade: true }), lam2: detail(L({ side: THREE.DoubleSide }), { fade: true }), pine: detail(L(), { sway: true, time: this.u.uTime, fade: true }) };
+    this.fades = { lam: detail(L(), { fade: true }), lam2: detail(L({ side: THREE.DoubleSide }), { fade: true }), pine: detail(L(), { sway: true, time: this.u.uTime, fade: true }), pineNear: detail(L(), { sway: true, time: this.u.uTime, fade: true, cut: true }) };
+    this.close = { pine: [this.mats.pineNear, this.fades.pineNear] }; // en yakın düzey: kameranın önünü kapatınca erir
     // Tünel içi: buz kendi ışığıyla parlar
     m.iceIn.onBeforeCompile = (s) => { s.uniforms.uNight = this.u.uNight; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.34, 0.52, 0.72) * (1.0 - 0.35 * uNight);'); };
     // Buz: derinde donmuş hava kabarcıkları ve çatlaklar, yüzeyde çevre yansıması, ince kenarda içinden geçen ışık
@@ -130,20 +132,23 @@ float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return m
   /** Bölge girişindeki ahşap tabelanın yazısı. */
   _board(b) {
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 512; c.height = 216;
-    const words = region(b.k).name.split(' '), lines = words.length > 2 ? [words.slice(0, 2).join(' '), words.slice(2).join(' ')] : words;
+    const words = b.text.split(' '), lines = words.length > 2 ? [words.slice(0, 2).join(' '), words.slice(2).join(' ')] : words;
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     let px = 100; const font = () => { g.font = `800 ${px}px "Baloo 2", ui-rounded, system-ui, sans-serif`; };
     font(); while (px > 40 && Math.max(...lines.map((l) => g.measureText(l).width)) > 480) { px -= 4; font(); }
     lines.forEach((l, i) => { const y = 112 + (i - (lines.length - 1) / 2) * px * 0.98; g.strokeStyle = '#3b221b'; g.lineWidth = 12; g.strokeText(l, 256, y); g.fillStyle = '#ffe9c4'; g.fillText(l, 256, y); });
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
     const m = new THREE.Mesh(this.boardGeo, new THREE.MeshLambertMaterial({ map: t, transparent: true, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -2 }));
-    m.position.set(b.x + Math.sin(b.ry) * 0.21, b.y + 1.72, b.z + Math.cos(b.ry) * 0.21); m.rotation.y = b.ry;
+    const k = b.s || 1; m.scale.setScalar(k); m.position.set(b.x + Math.sin(b.ry) * 0.21 * k, b.y + 1.72 * k, b.z + Math.cos(b.ry) * 0.21 * k); m.rotation.y = b.ry;
     this.scene.add(m);
     return m;
   }
 
   /** Aynadaki modeller: her çizimde bir bölümü yenilenir. */
   updateRear(camera, all) { const k = (this.rf = ((this.rf ?? -1) + 1) % 6); this.rear.forEach((s, i) => { if (all || i % 6 === k) { s.dirty = true; s.update(camera); } }); }
+
+  /** clear: 0 kapalı, 1 araya giren dallar erir (yalnızca dış kamerada). */
+  setCut(camera, pos, clear) { _c.set(pos.x, pos.y + 1.1, pos.z).applyMatrix4(camera.matrixWorldInverse); CUT.value.set(_c.x, _c.y, _c.z, clear); }
 
   update(dt, camera, px, env, terrain, pos, force, weather) {
     this.u.uTime.value = (this.u.uTime.value + dt) % CLOCK;
@@ -152,7 +157,7 @@ float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return m
     this.vapor.update(dt, px, camera.fov);
     // Ruh hâli
     const z = pos.z, night = nightAt(z), [a, b, w] = blendAt(z, 160);
-    const open = 1 - this.world.coverAt(camera.position.z) * 0.85; env.setMood(night, lerp(a.t.fog, b.t.fog, w), weather.storm * open, weather.snow * open);
+    const open = 1 - this.world.coverAt(camera.position.z, camera.position.x) * 0.85; env.setMood(night, lerp(a.t.fog, b.t.fog, w), weather.storm * open, weather.snow * open);
     this.mats.ice.emissiveIntensity = 0.3 - 0.1 * night;
     // Yakın ışık ve buhar kaynakları (saniyede birkaç kez)
     if (force || (this.listT = (this.listT || 0) - dt) <= 0) {
@@ -165,6 +170,6 @@ float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return m
       const k = Math.round(z / REGION), rock = (i) => ROCK[region(i).type] || PAL.rock;
       this.rock = [k * REGION, rock(k - 1), rock(k)];
     }
-    terrain.setGlows(this.lights); terrain.setRock(...this.rock);
+    terrain.setGlows(this.extra ? [this.extra, ...this.lights.slice(0, 7)] : this.lights); terrain.setRock(...this.rock);
   }
 }

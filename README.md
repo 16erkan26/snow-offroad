@@ -1,8 +1,10 @@
-# Snow Off-Road v11 – gerçek araç içi, çalışan aynalar
+# Snow Off-Road v12 – yan yollar, vinç, garaj
 
 **Oyna:** https://16erkan26.github.io/snow-offroad/
 
-`index.html` oynanan sürümdür (v11); `src/` içindeki kaynaklardan üretilir. Bulgular ve açık işler: `ANALIZ_v7.md`.
+`index.html` oynanan sürümdür (v12); `src/` içindeki kaynaklardan üretilir. Bulgular ve açık işler: `ANALIZ_v7.md`.
+
+v12 yenilikleri: `roads.js` ana yoldan ayrılan yan yolları planlar (dağ kulübesi, terk edilmiş köy, gözetleme kulesi, buz mağarası; modeller `Places.js`), buzlu yokuşlar ve devrik ağaçlar. `Living.js` kar küreme aracı ve kartallar; `WinchView.js` + `Vehicle._winch` vinç; `CabinState.js` radyo, silecek, far, ısıtma ve buğu; `Garage.js` renk, jant, bagaj, tepe farı, kalp. Tipi 8 saniyede bastırır. Yakın dallar kamerayla araç arasında erir (`detail.js`, CUT). Uzaktaki modeller `coarse`, bütün modeller `weld` ile hafifletildi (`MeshBuilder.js`).
 
 v11 yenilikleri: kabin `Interior.js` ile baştan modellendi (deri, kumaş, krom; güneş yalnız camlardan girer). `Mirrors.js` arkaya bakan tek kamerayla dikiz ve yan aynaları besler; aynaya özel hafif modeller `core/layers.js` katmanlarıyla ayrılır. `Charm.js` aynaya asılı kalbi gerçek sarkaç olarak hesaplar (yazı: dosyadaki `TEXT`). Kameralar: takip, sürücü, kaput (C); görüş açısı dar, normal, geniş (V). Grafik modu duraklatma menüsündedir ve saklanır.
 
@@ -16,7 +18,7 @@ v8 yenilikleri: derinlikten hesaplanan temas gölgesi (`PostFX.js`, orta ve yük
 |---|---|
 | `npm install` | Three.js 0.187.0 ve esbuild |
 | `npm run dev` | http://localhost:5173 – modülleri derlemeden çalıştırır |
-| `npm run build` | `dist/SNOW_OFFROAD_v11.html` (tek dosya) |
+| `npm run build` | `dist/SNOW_OFFROAD_v12.html` (tek dosya) |
 | `npm test` | Tarayıcısız fizik, dünya ve akış testleri (12 km otomatik sürüş dahil) |
 | `npm run test:stuck` | 400 rastgele çarpmadan sonra aracın kurtulabildiğini dener |
 | `node tests/browser.mjs desktop\|phone\|portrait` | Uçtan uca tarayıcı testi (Playwright gerekir) |

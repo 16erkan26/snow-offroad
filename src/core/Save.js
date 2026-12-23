@@ -29,8 +29,24 @@ export function loadView() {
 }
 export function saveView(v) { try { localStorage.setItem(VIEW, JSON.stringify(v)); } catch { /* kayıt kapalı */ } }
 
+// Garaj: [kimlik, ad, renk]
+const GAR = 'snow-offroad-garaj';
+export const GARAGE = {
+  body: [['kirmizi', 'Kırmızı', '#d9282f'], ['turuncu', 'Turuncu', '#ee7a1c'], ['sari', 'Sarı', '#f2b41f'], ['yesil', 'Yeşil', '#3b7d4f'], ['turkuaz', 'Turkuaz', '#1fa3a8'], ['mavi', 'Mavi', '#2f7cc0'], ['mor', 'Mor', '#7a48b8'], ['siyah', 'Siyah', '#2a2d38']],
+  rim: [['gumus', 'Gümüş'], ['siyah', 'Siyah'], ['altin', 'Altın'], ['kollu', 'Kollu'], ['kollu-siyah', 'Siyah kollu']],
+  rack: [['dolu', 'Çantalı'], ['bos', 'Boş bagaj'], ['yok', 'Yok']],
+  bar: [['yok', 'Yok'], ['var', 'Dört far']],
+  heart: [['kirmizi', 'Kırmızı', '#dc1f30'], ['pembe', 'Pembe', '#e64f93'], ['mor', 'Mor', '#8a4bd0'], ['mavi', 'Mavi', '#2f74d8'], ['yesil', 'Yeşil', '#2f9a5c'], ['altin', 'Altın', '#d79a1e'], ['siyah', 'Siyah', '#2b2d38']],
+};
+export function loadGarage() {
+  let v = {}; try { v = JSON.parse(localStorage.getItem(GAR)) || {}; } catch { /* bozuk ya da kapalı */ }
+  const out = {}; for (const [k, l] of Object.entries(GARAGE)) out[k] = l.some((q) => q[0] === v[k]) ? v[k] : l[0][0];
+  out.text = (typeof v.text === 'string' && v.text.trim().slice(0, 12)) || 'mikomeli'; return out;
+}
+export function saveGarage(v) { try { localStorage.setItem(GAR, JSON.stringify(v)); } catch { /* kayıt kapalı */ } }
+
 const PREFS = 'snow-offroad-ses';
 export function loadSettings() {
-  try { const s = JSON.parse(localStorage.getItem(PREFS)) || {}; return { sound: s.sound !== false, music: s.music !== false }; } catch { return { sound: true, music: true }; }
+  try { const s = JSON.parse(localStorage.getItem(PREFS)) || {}; return { sound: s.sound !== false, music: s.music !== false, station: [0, 1, 2, 3].includes(s.station) ? s.station : 1 }; } catch { return { sound: true, music: true, station: 1 }; }
 }
 export function saveSettings(s) { try { localStorage.setItem(PREFS, JSON.stringify(s)); } catch { /* kayıt kapalı */ } }

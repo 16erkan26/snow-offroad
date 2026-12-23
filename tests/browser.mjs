@@ -1,5 +1,5 @@
 // Uçtan uca tarayıcı testi: dist çıktısını gerçek oyun döngüsü ve gerçek girdi olaylarıyla dener.
-// Kullanım: node tests/browser.mjs [desktop|phone|portrait] [surus|yeni]   ikinci söz verilmezse hepsi; ikisi aynı anda koşabilir
+// Kullanım: node tests/browser.mjs [desktop|phone|portrait] [surus|yeni|v12]   ikinci söz verilmezse hepsi; ikisi aynı anda koşabilir
 //   (Playwright gerekir)
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -50,7 +50,7 @@ const a = await st();
 ok('araç dört tekerleğiyle zeminde ve duruyor', a.contact === 4 && Math.abs(a.speed) < 0.1);
 
 const tap = (s) => (view[2] ? page.locator(s).tap() : page.locator(s).click());
-if (part !== 'yeni') {
+if (!part || part === 'surus') {
 await until(() => __game.crank <= 0); ok('marş bitince motor çalışır', true);
 await press('gas'); await until(() => __game.physics.vehicle.speed > 6);
 const b = await st();
@@ -123,7 +123,7 @@ await page.evaluate(() => { __game.quality.pixelRatio = () => 1; __game.resize(t
 const px = await page.evaluate(() => { const g = __game; g.draw(); const gl = g.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); const s = new Set(); for (let i = 0; i < d.length; i += 1604) s.add((d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3); return s.size; });
 ok(`ekran boş değil (${px} farklı renk)`, px > 40);
 }
-if (part !== 'surus') {
+if (!part || part === 'yeni') {
 // Kalp: ivmeyle savrulur, ip boyu değişmez, durunca durulur. Ayna: arkadaki dünyayı gösterir, sol-sağ doğru.
 { const c = await page.evaluate(() => { const g = __game, ch = g.suv.charm, q = g.suv.root.quaternion.clone().identity(), L = ch.p.length(), o = {}; ch.reset(); for (let i = 0; i < 20; i++) ch.update(1 / 60, q, 4, 0, 0, 0); o.side = ch.p.x / L; ch.reset(); for (let i = 0; i < 20; i++) ch.update(1 / 60, q, 0, 0, -6, 0); o.brake = ch.p.z / L; let bad = 0; for (let i = 0; i < 900; i++) { ch.update(1 / 60, q, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 28, (Math.random() - 0.5) * 18, 20); if (!(Math.abs(ch.p.length() - L) < 1e-4)) bad++; } o.bad = bad; for (let i = 0; i < 400; i++) ch.update(1 / 60, q, 0, 0, 0, 0); o.rest = Math.hypot(ch.p.x, ch.p.z) / L; return o; });
   ok(`kalp: sola ivmede sağa ${(-c.side).toFixed(2)}, frende öne ${c.brake.toFixed(2)}, durunca ${c.rest.toFixed(3)}`, c.side < -0.25 && c.brake > 0.25 && c.bad === 0 && c.rest < 0.05);
@@ -161,7 +161,7 @@ ok('günlükte gezilen yerler listelenir', await page.locator('#bookList li').co
 await tap('#bookList [data-go="2"]'); await until(() => !__game.paused && __game.time > 0);
 ok('Git seçilen yere götürür', await page.evaluate(() => { const z = __game.physics.vehicle.body.p.z; return z > 2200 && z < 2280 && document.getElementById('journal').hidden; }));
 }
-if (part !== 'yeni') {
+if (!part || part === 'surus') {
 // Kayıt: sayfa yenilenince yolculuk kaldığı yerden sürer
 await page.evaluate(() => { __game.placeOnRoad(5400); __game.save(); });
 await page.reload(); await page.waitForFunction(() => window.__game && !document.getElementById('go').disabled, null, { timeout: 60000 });
@@ -169,6 +169,37 @@ await small();
 const go = await page.locator('#go').textContent(), z1 = (await st()).z;
 ok(`kayıt: "${go}"`, /^Devam et · 5,\d km$/.test(go) && Math.abs(z1 - 5400) < 5);
 await tap('#fresh'); await until(() => __game.playing); ok('Baştan başla ilk bölgeye döner', Math.abs((await st()).z - 26) < 5);
+}
+if (!part || part === 'v12') {
+await until(() => __game.crank <= 0);
+const T = () => page.locator('#toast').textContent(), G = (f, a) => page.evaluate(f, a);
+// Araç içi ekran: gerçek dokunuş
+await G(() => { __game.placeOnRoad(300); __game.rig.snap(); }); await tap('#cam'); await until(() => __game.rig.blend === 1); await page.waitForTimeout(250);
+const names = ['Radyo: Yol FM', 'Silecek: hızlı', 'Far: kısa', 'Isıtma açık: camlar açılıyor'];
+for (let k = 0; k < 4; k++) {
+  if (which === 'phone') { await page.locator('#keys button').nth(k).tap(); await until((t) => document.getElementById('toast').textContent === t, names[k]); ok(`sağ üst düğme: ${await T()}`, true); continue; }
+  const q = await G((k) => { const g = __game, v = g.suv.live.keyAt(k, g.camera.position.clone()).project(g.camera); return [(v.x + 1) / 2 * g.w, (1 - v.y) / 2 * g.h]; }, k);
+  assert.ok(q[0] > 0 && q[0] < view[0] && q[1] > 0 && q[1] < view[1], 'düğme ekranda ' + q); if (view[2]) await page.touchscreen.tap(...q); else await page.mouse.click(...q);
+  await until((t) => document.getElementById('toast').textContent === t, names[k]); ok(`ekrana dokununca: ${await T()}`, true);
+}
+await G(() => { __game.cabin.fog = 0.6; }); await until(() => __game.cabin.fog < 0.45); ok('ısıtma camın buğusunu açar', true);
+const hb = await page.locator('#horn').boundingBox(); await page.mouse.move(hb.x + 30, hb.y + 30); await page.mouse.down(); await until(() => document.getElementById('horn').classList.contains('on')); await page.mouse.up(); await until(() => !document.getElementById('horn').classList.contains('on') && !__game.audio.sound?.hornN); ok('korna basılı tutulunca çalar, bırakınca susar', true);
+await tap('#cam'); await tap('#cam'); await until(() => __game.rig.blend === 0 || __game.rig.mode === 0);
+// Vinç: yoldan çıkınca düğme belirir ve araç ağaca doğru çekilir
+await G(() => { const g = __game; let best; for (const e of g.colliders.groups.values()) for (const l of e.map.values()) for (const o of l) if (o.h >= 5 && o.r < 0.7 && Math.abs(o.z - 330) < 60 && Math.abs(o.x - g.world.row(Math.round(o.z / 2) * 2).X) > 34) best ||= o; const s = Math.sign(best.x - g.world.row(Math.round(best.z / 2) * 2).X); g.place(best.x - s * 14, best.z, s * Math.PI / 2); g.rig.snap(); });
+await page.locator('#winch').waitFor({ state: 'visible' }); await tap('#winch'); await until(() => __game.physics.vehicle.winch); const p0 = await st();
+await until((q) => { const b = __game.physics.vehicle.body.p; return Math.hypot(b.x - q.x, b.z - q.z) > 2; }, p0); ok('vinç gaza basmadan aracı çeker', (await page.locator('#winch').textContent()) === 'Vinci bırak');
+await tap('#winch'); await until(() => !__game.physics.vehicle.winch); ok('vinç bırakılır', true);
+// Garaj: seç, kapat, yenile, seçim durur
+await tap('#pause'); await tap('#garage2'); await page.locator('#garagePanel').waitFor({ state: 'visible' });
+for (const q of ['#g-body [data-v=mavi]', '#g-rim [data-v=kollu]', '#g-rack [data-v=yok]', '#g-bar [data-v=var]', '#g-heart [data-v=pembe]']) await tap(q);
+await page.fill('#g-text', 'Cç <b>&x'); const dressed = () => G(() => { const s = __game.suv; return [s.color, s.barOn, s.rack.visible, s.bags[0].visible, s.charm.text, s.charm.color, s.wheels.geometry === s.rims.kollu].join(); });
+const want = '#2f7cc0,true,false,false,Cç <b>&x,#e64f93,true'; assert.equal(await dressed(), want); ok('garaj: renk, jant, bagaj, tepe farı, kalp rengi ve yazısı değişir', true);
+await page.keyboard.press('Escape'); await until(() => !__game.garage.on); ok('garaj kapanınca duraklatma menüsüne döner', await page.locator('#paused').isVisible());
+await page.reload(); await page.waitForFunction(() => window.__game && !document.getElementById('go').disabled, null, { timeout: 60000 }); await small(); assert.equal(await dressed(), want); ok('garaj seçimi yenileyince durur', true);
+// Bozuk kayıt oyunu bozmaz
+await G(() => localStorage.setItem('snow-offroad-garaj', '{"body":7,"text":{},"rim":"yok"}')); await page.reload(); await page.waitForFunction(() => window.__game && !document.getElementById('go').disabled, null, { timeout: 60000 }); await small(); ok('bozuk garaj kaydı görmezden gelinir', (await dressed()).startsWith('#d9282f,false,true,true,mikomeli'));
+await tap('#garage'); await until(() => __game.garage.on); await tap('#garageClose'); await until(() => !__game.garage.on); ok('garaj ana menüden de açılır', true); await tap('#go'); await until(() => __game.playing);
 }
 await page.waitForTimeout(300);
 const e = await st(); console.log(`  draw call ${e.calls}, üçgen ${e.tris}, oyun süresi ${e.t.toFixed(0)} sn`);

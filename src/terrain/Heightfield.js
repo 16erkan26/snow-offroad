@@ -1,7 +1,7 @@
 // Aracı izleyen sarmal (toroidal) yükseklik penceresi. Karolar dünya fonksiyonundan parça parça
 // üretilir; hazır olunca tek seferde yerine konur, böylece ekranda yarım arazi görünmez.
 // Three.js'e bağımlı değildir.
-import { smoothstep, toHalf } from '../core/math.js';
+import { smoothstep, toHalf, len3 } from '../core/math.js';
 import { SNOW } from '../config.js';
 
 export class Heightfield {
@@ -41,7 +41,7 @@ export class Heightfield {
     const G = (t.ground = new Uint16Array(T * T * 4)), shade = new Float32Array(T * T);
     this.shadeFn?.(tx * T * c, tz * T * c, shade, this);
     for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
-      const k = (j + 1) * W + i + 1, q = j * T + i, gx = (H[k + 1] - H[k - 1]) / (2 * c), gz = (H[k + W] - H[k - W]) / (2 * c), ny = 1 / Math.hypot(gx, 1, gz);
+      const k = (j + 1) * W + i + 1, q = j * T + i, gx = (H[k + 1] - H[k - 1]) / (2 * c), gz = (H[k + W] - H[k - W]) / (2 * c), ny = 1 / len3(gx, 1, gz);
       t.base[q] = H[k]; t.ice[q] = I[k];
       G[q * 4] = toHalf(gx); G[q * 4 + 1] = toHalf(gz); G[q * 4 + 2] = toHalf(I[k]); G[q * 4 + 3] = toHalf(Math.min(1, shade[q]));
       t.depth[q] = SNOW.depth * (1 - I[k]) * S[k] * smoothstep(0.62, 0.82, ny);
@@ -112,7 +112,7 @@ export class Heightfield {
 
   /** eps yarıçapında yumuşatılmış normal (üçgen kenarlarında sıçramayı önler). */
   normalAt(x, z, eps, out) {
-    const dx = this.heightAt(x - eps, z) - this.heightAt(x + eps, z), dz = this.heightAt(x, z - eps) - this.heightAt(x, z + eps), l = 1 / Math.hypot(dx, 2 * eps, dz);
+    const dx = this.heightAt(x - eps, z) - this.heightAt(x + eps, z), dz = this.heightAt(x, z - eps) - this.heightAt(x, z + eps), l = 1 / len3(dx, 2 * eps, dz);
     out.x = dx * l; out.y = 2 * eps * l; out.z = dz * l;
     return out;
   }

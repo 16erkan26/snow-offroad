@@ -116,8 +116,7 @@ export function buildInterior() {
   setKind(b, 'leather').tube([-0.68, 1.165, 0.505], [-0.42, 1.165, 0.505], 0.015, C.tanDark, 10); setKind(b, 'metal'); for (const x of [-0.69, -0.41]) b.tube([x, 1.165, 0.505], [x, 1.14, 0.56], 0.011, C.chrome, 8);
   setKind(b, 'fabric'); for (let i = 0; i < 24; i++) b.rbox(0.011, 0.0025, 0.0025, -0.755 + i * 0.0195, 1.105, 0.4885, C.cream, 0.001, 0, 0, 0, 1);
   // Orta ekran çerçevesi, düğmeler, klima
-  setKind(b, 'gloss').rbox(0.33, 0.182, 0.022, -0.08, 1.186, 0.4735, C.black, 0.01, 0.15, 0, 0, 2); setKind(b, 'plastic').rbox(0.14, 0.1, 0.1, -0.08, 1.15, 0.53, C.black, 0.02);
-  for (let i = 0; i < 5; i++) { setKind(b, 'gloss').rbox(0.036, 0.024, 0.014, -0.164 + i * 0.042, 1.048, 0.474, C.black, 0.005); setKind(b, 'plastic').rbox(0.014, 0.003, 0.003, -0.164 + i * 0.042, 1.05, 0.4665, i === 2 ? 0xff5040 : 0x9fb6ff, 0.001, 0, 0, 0, 1); }
+  setKind(b, 'gloss').rbox(0.33, 0.226, 0.022, -0.08, 1.206, 0.4735, C.black, 0.01, 0.15, 0, 0, 2); setKind(b, 'plastic').rbox(0.14, 0.1, 0.1, -0.08, 1.15, 0.53, C.black, 0.02);
   setKind(b, 'plastic').rbox(0.36, 0.34, 0.16, -0.08, 0.83, 0.57, C.pad, 0.05, 0.12, 0, 0, 3); for (const x of [-0.18, -0.08, 0.02]) knob(b, x, 0.945, 0.476);
   setKind(b, 'gloss').rbox(0.27, 0.05, 0.012, -0.08, 0.86, 0.488, C.black, 0.005, 0.12);
   // Orta konsol: vites, arazi kolu, bardaklık, el freni, kolçak

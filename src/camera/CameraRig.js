@@ -48,7 +48,7 @@ export class CameraRig {
   /** Buz tünelinde kamera duvarın ve tavanın iç yüzünde kalır; ağızlarda sınır yumuşakça açılır. */
   _tunnel(p, car) {
     for (const s of this.ground.world?.near(car.z) || []) {
-      if (s.kind !== 'tunnel') continue;
+      if (s.kind !== 'tunnel' || (s.road && Math.abs((car.x - s.x) * s.lx + (car.z - s.zz) * s.lz) > 12)) continue;
       const U = (q) => Math.abs((q.x - s.x) * s.fx + (q.z - s.zz) * s.fz), open = 30 * smoothstep(s.half + 1, s.half + 12, Math.min(U(p), U(car)));
       const v = (p.x - s.x) * s.lx + (p.z - s.zz) * s.lz, k = clamp(v, -5.2 - open, 5.2 + open);
       p.x += s.lx * (k - v); p.z += s.lz * (k - v);
@@ -59,7 +59,7 @@ export class CameraRig {
   /** 0..1 araca bağlı kamera oranı */
   get attached() { return smoothstep(0, 1, this.blend); }
   /** 0..1 kabin içinde olma oranı (kaputta sıfır) */
-  get inside() { return this.attached * (1 - smoothstep(0.62, 0.74, this.hood)); }
+  get inside() { return this.photo ? 0 : this.attached * (1 - smoothstep(0.62, 0.74, this.hood)); }
 
   update(dt, car, st) {
     if (this.photo) { this.photo(this.camera); return; } // fotoğraf modu kamerayı kendisi yerleştirir

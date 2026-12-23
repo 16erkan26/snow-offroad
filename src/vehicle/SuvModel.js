@@ -62,8 +62,6 @@ const wob = (x, z) => 0.022 * Math.sin(x * 5.1 + z * 2.3) + 0.018 * Math.sin(z *
 function snowCaps(x, y, z) {
   const w = wob(x, z), e = 0.035 * Math.sin(z * 6 + 1) + 0.03 * Math.sin(x * 7);
   let d = box(x, y - 1.965 - w, z + 0.79, 0.77 + e, 0.075, 1.1 + e, 0.07);                      // tavan
-  d = smin(d, box(x - 0.34, y - 2.375 - w, z + 0.86, 0.32 + e * 0.6, 0.065, 0.62 + e, 0.062), 0.05); // bagaj üstü
-  d = smin(d, box(x + 0.34, y - 2.335 - w, z + 0.86, 0.33 + e * 0.6, 0.065, 0.62 + e, 0.062), 0.05);
   d = Math.min(d, box(x, y - 1.205 - w * 0.7, z - 0.98, 0.72 + e, 0.045, 0.1 + e * 0.6, 0.044));  // cam dibi
   d = Math.min(d, box(Math.abs(x) - 0.72, y - 1.13 - w * 0.6, z - 1.5, 0.11 + e * 0.5, 0.05, 0.42 + e, 0.048)); // çamurluk üstü
   d = Math.min(d, box(x, y - 0.71 - w * 0.6, z + 2.19 - 0.12 * x * x, 0.8, 0.055, 0.12, 0.05));  // arka tampon
@@ -71,6 +69,12 @@ function snowCaps(x, y, z) {
   const r = Math.hypot(x, y - 0.99), a = Math.atan2(x, y - 0.99);                                 // stepne tepesi
   d = Math.min(d, Math.max(Math.hypot(r - 0.38, (z + 2.33) * 0.75) - 0.075 - 0.02 * Math.sin(a * 5), Math.abs(a) - 1.15));
   return d;
+}
+
+/** Çantaların üstündeki kar. */
+function bagSnow(x, y, z) {
+  const w = wob(x, z), e = 0.035 * Math.sin(z * 6 + 1) + 0.03 * Math.sin(x * 7);
+  return smin(box(x - 0.34, y - 2.375 - w, z + 0.86, 0.32 + e * 0.6, 0.065, 0.62 + e, 0.062), box(x + 0.34, y - 2.335 - w, z + 0.86, 0.33 + e * 0.6, 0.065, 0.62 + e, 0.062), 0.05);
 }
 
 function shells() {
@@ -87,7 +91,8 @@ function shells() {
   f.add(sdfGeometry(bumper(2.24, 1), [-1, 0.38, 1.9], [1, 0.76, 2.46], 0.058), C.dark, {}, true);
   b.add(sdfGeometry(bumper(-2.24, -1), [-1, 0.38, -2.46], [1, 0.76, -1.9], 0.058), C.dark, {}, true);
   s.add(sdfGeometry(snowCaps, [-1, 0.6, -2.56], [1, 2.55, 2.45], 0.064), snowCol, {}, true);
-  return Object.assign(out, { b, f, g, s });
+  const t = new MeshBuilder(); t.add(sdfGeometry(bagSnow, [-0.8, 2.2, -1.7], [0.8, 2.55, 0], 0.064), snowCol, {}, true);
+  return Object.assign(out, { b, f, g, s, t });
 }
 
 // --- Ayrıntılar ---------------------------------------------------------------
@@ -110,7 +115,7 @@ function frontDetails(b) {
   for (const s of [1, -1]) { b.rbox(0.05, 0.05, 0.13, s * 0.62, 1.15, 1.95, C.black, 0.02, 0.1); }
 }
 
-function rearDetails(b) {
+function rearDetails(b, k, a) { // b: gövde, k: bagaj rayı, a: çantalar
   for (const s of [1, -1]) {
     for (const z of [0.66, -0.2, -1.04]) b.rbox(0.012, 0.5, 0.014, s * 0.876, 0.88, z, C.redDark, 0.005, 0, 0, 0, 1);
     for (const z of [-0.06, -0.9]) b.rbox(0.05, 0.05, 0.17, s * 0.895, 1.06, z, C.black, 0.022);
@@ -118,15 +123,15 @@ function rearDetails(b) {
     b.rbox(0.18, 0.3, 0.07, s * 0.72, 0.93, -2.1, C.black, 0.034, 0, s * -0.12);
     b.rbox(0.07, 0.07, 0.04, s * 0.42, 1.76, -2.06, C.black, 0.02);
     // Bagaj rayları
-    b.tube([s * 0.74, 2.06, 0.2], [s * 0.74, 2.06, -1.78], 0.026, C.black); b.tube([s * 0.74, 2.2, 0.1], [s * 0.74, 2.2, -1.7], 0.026, C.black);
-    for (const z of [0.16, -0.48, -1.12, -1.74]) b.tube([s * 0.74, 1.9, z], [s * 0.74, 2.2, z], 0.022, C.black, 6);
+    k.tube([s * 0.74, 2.06, 0.2], [s * 0.74, 2.06, -1.78], 0.026, C.black); k.tube([s * 0.74, 2.2, 0.1], [s * 0.74, 2.2, -1.7], 0.026, C.black);
+    for (const z of [0.16, -0.48, -1.12, -1.74]) k.tube([s * 0.74, 1.9, z], [s * 0.74, 2.2, z], 0.022, C.black, 6);
   }
-  for (const z of [0.2, -1.78]) { b.tube([-0.74, 2.06, z], [0.74, 2.06, z], 0.026, C.black); b.tube([-0.74, 2.2, z > 0 ? 0.1 : -1.7], [0.74, 2.2, z > 0 ? 0.1 : -1.7], 0.026, C.black); }
+  for (const z of [0.2, -1.78]) { k.tube([-0.74, 2.06, z], [0.74, 2.06, z], 0.026, C.black); k.tube([-0.74, 2.2, z > 0 ? 0.1 : -1.7], [0.74, 2.2, z > 0 ? 0.1 : -1.7], 0.026, C.black); }
   // Turuncu ve yeşil çantalar, kayışlar
   for (const z of [-0.55, -1.18]) {
-    b.rbox(0.62, 0.34, 0.6, 0.34, 2.19, z, C.orange, 0.12, 0, 0, 0, 3);
-    b.rbox(0.64, 0.3, 0.6, -0.34, 2.17, z, C.green, 0.12, 0, 0, 0, 3);
-    for (const [x, h] of [[0.5, 0.35], [0.18, 0.35], [-0.18, 0.31], [-0.5, 0.31]]) b.rbox(0.05, h, 0.615, x, h === 0.35 ? 2.19 : 2.17, z, C.black, 0.12, 0, 0, 0, 3);
+    a.rbox(0.62, 0.34, 0.6, 0.34, 2.19, z, C.orange, 0.12, 0, 0, 0, 3);
+    a.rbox(0.64, 0.3, 0.6, -0.34, 2.17, z, C.green, 0.12, 0, 0, 0, 3);
+    for (const [x, h] of [[0.5, 0.35], [0.18, 0.35], [-0.18, 0.31], [-0.5, 0.31]]) a.rbox(0.05, h, 0.615, x, h === 0.35 ? 2.19 : 2.17, z, C.black, 0.12, 0, 0, 0, 3);
   }
   // Stepne: yuvarlak lastik, koyu kılıf, dağ amblemi
   const prof = [[0.0, 0.1], [0.3, 0.1], [0.36, 0.085], [0.39, 0.04], [0.395, -0.03], [0.37, -0.09], [0.3, -0.11], [0, -0.11]].map(([r, y]) => new THREE.Vector2(r, -y));
@@ -137,16 +142,21 @@ function rearDetails(b) {
   b.tube([-0.2, 0.9, -2.425], [0.2, 0.9, -2.425], 0.011, C.white, 5);
 }
 
-function buildWheel() {
+/** style: gumus, siyah, altin (klasik sac jant) ya da kollu, kollu-siyah (altı kollu). */
+export function buildWheel(style = 'gumus') {
+  const rim = { siyah: 0x2a2e3a, altin: 0xd8a84a, 'kollu-siyah': 0x2a2e3a }[style] ?? C.silver;
   const b = new MeshBuilder(), w = 0.15, R = 0.4;
   const lathe = (pts, seg) => new THREE.LatheGeometry(pts.map(([r, x]) => new THREE.Vector2(r, x)), seg).rotateZ(-Math.PI / 2);
   b.add(lathe([[0.24, -0.11], [0.3, -0.145], [0.36, -0.14], [0.392, -0.1], [R, -0.04], [R, 0.04], [0.392, 0.1], [0.36, 0.14], [0.3, 0.145], [0.24, 0.11]], 24), C.tire, {}, true);
   for (let i = 0; i < 20; i++) for (const [x, o, tw] of [[w * 0.52, 0, 0.3], [-w * 0.52, 0.5, -0.3]]) {
     b.add(new THREE.BoxGeometry(w * 0.9, 0.032, 0.062).rotateY(tw).translate(x, R, 0).rotateX(((i + o) / 20) * Math.PI * 2), 0x2f3442);
   }
-  b.add(lathe([[0.255, 0.1], [0.235, 0.12], [0.215, 0.07], [0.12, 0.085], [0.09, 0.115], [0, 0.12]], 20), C.silver);
+  if (style.startsWith('kollu')) {
+    b.add(lathe([[0.262, 0.1], [0.24, 0.128], [0.222, 0.1], [0.22, 0.0], [0, -0.01]], 24), (c) => (c.y * c.y + c.z * c.z > 0.045 ? rim : 0x1b1f2e)); b.add(lathe([[0.078, 0.0], [0.074, 0.105], [0, 0.112]], 18), rim);
+    for (let i = 0; i < 6; i++) b.add(new THREE.BoxGeometry(0.035, 0.18, 0.052).translate(0.088, 0.145, 0).rotateX((i / 6) * Math.PI * 2), rim);
+  } else b.add(lathe([[0.255, 0.1], [0.235, 0.12], [0.215, 0.07], [0.12, 0.085], [0.09, 0.115], [0, 0.12]], 20), rim);
   b.add(lathe([[0, -0.06], [0.25, -0.06], [0.25, -0.11]], 14), C.grey);
-  for (let i = 0; i < 8; i++) b.add(new THREE.CylinderGeometry(0.03, 0.03, 0.01, 8).rotateZ(Math.PI / 2).translate(0.08, 0.168, 0).rotateX((i / 8) * Math.PI * 2), C.black);
+  if (!style.startsWith('kollu')) for (let i = 0; i < 8; i++) b.add(new THREE.CylinderGeometry(0.03, 0.03, 0.01, 8).rotateZ(Math.PI / 2).translate(0.08, 0.168, 0).rotateX((i / 8) * Math.PI * 2), style === 'siyah' ? 0x565d72 : C.black);
   b.add(new THREE.SphereGeometry(0.05, 10, 6), C.red, { p: [0.115, 0, 0], s: [0.5, 1, 1] }, true);
   return b.build(40);
 }
@@ -159,17 +169,35 @@ function buildMirrors() {
 
 const lens = (list) => { const b = new MeshBuilder(); for (const [x, y, z, w, h, d, c, r] of list) b.rbox(w, h, d, x, y, z, c, r, 0, 0, 0, 3); return b.build(); };
 
+/** Tavanın önündeki dört farlı ışık çubuğu. */
+function lightBar() {
+  const b = new MeshBuilder(), l = new MeshBuilder(); b.tube([-0.6, 2.06, 0.32], [0.6, 2.06, 0.32], 0.022, C.black, 8); for (const s of [1, -1]) b.tube([s * 0.58, 1.9, 0.26], [s * 0.58, 2.06, 0.32], 0.02, C.black, 6);
+  for (const x of [-0.42, -0.14, 0.14, 0.42]) { b.add(new THREE.CylinderGeometry(0.095, 0.06, 0.09, 18).rotateX(Math.PI / 2), C.black, { p: [x, 2.13, 0.34] }, true); b.add(new THREE.TorusGeometry(0.09, 0.012, 6, 20), C.silver, { p: [x, 2.13, 0.385] }, true); l.add(new THREE.SphereGeometry(0.083, 14, 6), 0xfff3cf, { p: [x, 2.13, 0.38], s: [1, 1, 0.25] }, true); }
+  return [b.build(), l.build()];
+}
+
 export function buildSuv() {
-  const { b, f, g, s } = shells();
-  frontDetails(f); rearDetails(b);
+  const { b, f, g, s, t } = shells(), k = new MeshBuilder(), a = new MeshBuilder();
+  frontDetails(f); rearDetails(b, k, a); const [bar, barLens] = lightBar(), bagHull = new MeshBuilder(); bagHull.rbox(1.32, 0.4, 1.24, 0, 2.17, -0.86, 0, 0.1);
   const lamps = new MeshBuilder();
   for (const x of [0.55, -0.55]) lamps.add(new THREE.SphereGeometry(0.118, 18, 8), 0xfff3cf, { p: [x, 0.92, 2.15], s: [1, 1, 0.3] }, true);
   // Gölge için sade kabuk: ayrıntılı gövde gölge geçişinde çizilmez
-  const hull = (x, y, z) => Math.min(lowerBody(x, y, z), cabin(x, y, z), box(x, y - 2.17, z + 0.86, 0.66, 0.2, 0.62, 0.1), box(x, y - 0.99, z + 2.3, 0.36, 0.36, 0.1, 0.1));
+  const hull = (x, y, z) => Math.min(lowerBody(x, y, z), cabin(x, y, z), box(x, y - 0.99, z + 2.3, 0.36, 0.36, 0.1, 0.1));
   return {
     hull: sdfGeometry(hull, [-1.15, 0.3, -2.6], [1.15, 2.6, 2.4], 0.15),
-    front: f.build(), rear: b.build(), glass: g.build(), snow: s.build(), wheel: buildWheel(),
+    front: f.build(), rear: b.build(), glass: g.build(), snow: s.build(), rack: k.build(), bags: a.build(), bagSnow: t.build(), bagHull: bagHull.build(), bar, barLens,
     mirrors: buildMirrors(), lamps: lamps.build(),
     tail: lens([1, -1].flatMap((k) => [[k * 0.72, 0.985, -2.135, 0.14, 0.13, 0.05, 0xffffff, 0.024], [k * 0.72, 0.845, -2.13, 0.14, 0.09, 0.05, 0xd8b0a0, 0.024]])),
   };
+}
+
+const _c = new THREE.Color(), RED = new THREE.Color(C.red);
+/** Geometrideki kırmızı boyayı seçilen renge çevirir; koyuluk farkları korunur. */
+export function repaint(g, hex) {
+  const a = g.attributes.color, base = (g.userData.base ||= a.array.slice()); _c.set(hex);
+  for (let i = 0; i < base.length; i += 3) {
+    const r = base[i], y = base[i + 1], b = base[i + 2]; if (!(r > 0.1 && y < r * 0.16 && b < r * 0.16 && b > y * 0.5)) continue;
+    const k = r / RED.r; a.array[i] = _c.r * k; a.array[i + 1] = _c.g * k; a.array[i + 2] = _c.b * k;
+  }
+  a.needsUpdate = true;
 }

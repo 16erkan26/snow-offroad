@@ -3,7 +3,8 @@
 import { mulberry32, lerp, clamp } from '../core/math.js';
 import { trailFrame, trailOffset, trailX, trailDX } from './path.js';
 import { chasmShift } from './World.js';
-import { blendAt, regionAt, REGION } from './regions.js';
+import { blendAt, regionAt, region, REGION } from './regions.js';
+import { roadFrame, roadOffset, PLACE_NAME } from './roads.js';
 
 export const SLAB = 128;
 const TAU = Math.PI * 2;
@@ -17,10 +18,10 @@ export function* buildSlab(world, index, density, colliders) {
   const near = W.near(z0 + SLAB / 2, SLAB / 2 + 30), sites = near.filter((s) => s.z >= z0 && s.z < z0 + SLAB);
   const o = {};
   // Yerlerin yakınına ağaç/kaya dikme
-  const CLEAR = { cabin: 9, chapel: 11, tower: 7, pool: 0, arch: 13, tunnel: 0, ship: 16, hut: 5, log: 6, cairn: 3, flags: 4, snowman: 3, fall: 14 };
+  const CLEAR = { cabin: 9, chapel: 11, tower: 7, pool: 0, arch: 13, tunnel: 0, ship: 16, hut: 5, log: 6, cairn: 3, flags: 4, snowman: 3, fall: 14, alpine: 14, ruin: 7, wreck: 6, fallen: 7, glaze: 0 };
   const blocked = (x, z, m) => {
     W.sample(x, z, o);
-    if (o.iceD < m) return true;
+    if (o.iceD < m || Math.abs(W.sideOffset(x, z)) < 5.4 + m) return true;
     for (const s of near) {
       const dx = x - s.x, dz = z - s.zz;
       if (s.kind === 'lake') { const u = dx * s.fx + dz * s.fz, v = (dx * s.lx + dz * s.lz) * s.side; if (Math.abs(u) < 27 && v > 0 && v < 44) return true; }
@@ -41,10 +42,12 @@ export function* buildSlab(world, index, density, colliders) {
     taken.get(k).push([x, z, d]);
     return true;
   };
+  // Eğimde boşlukta kalmasın diye model, tabanının altındaki en alçak noktaya oturur
+  const low = (x, z, r) => Math.min(Y(x, z), Y(x + r, z), Y(x - r, z), Y(x, z + r), Y(x, z - r));
   const steep = (x, z, y) => Math.max(Math.abs(Y(x + 2, z) - y), Math.abs(Y(x, z + 2) - y)) / 2;
   const plant = (x, z, s) => {
     const y = Y(x, z); if (steep(x, z, y) > 0.72) return false;
-    put('pine' + Math.floor(rnd() * 3), { x, y: y - 0.25, z, ry: rnd() * TAU, s, sy: s * (0.92 + rnd() * 0.22), rx: (rnd() - 0.5) * 0.05, tint: 0.9 + rnd() * 0.12 });
+    put('pine' + Math.floor(rnd() * 3), { x, y: low(x, z, 0.45 * s) - 0.2, z, ry: rnd() * TAU, s, sy: s * (0.92 + rnd() * 0.22), rx: (rnd() - 0.5) * 0.05, tint: 0.9 + rnd() * 0.12 });
     hit({ x, y: y - 2, z, r: 0.33 * s, h: 8 * s });
     out.shades.push([x, z, 2.3 * s]);
     return true;
@@ -54,7 +57,7 @@ export function* buildSlab(world, index, density, colliders) {
   for (const s of sites) { placeSite(W, s, { put, hit, out, rnd, Y }); yield; }
 
   // --- Yol kenarı -----------------------------------------------------------
-  const decks = near.filter((s) => s.deck || s.kind === 'cross' || s.kind === 'tunnel');
+  const decks = near.filter((s) => s.deck || s.kind === 'cross' || (s.kind === 'tunnel' && !s.road));
   const clearRoad = (z, m) => decks.every((s) => Math.abs(z - s.z) > (s.half || s.along) + m);
   const type = regionAt(z0 + SLAB / 2).type, sides = type === 'kanyon' || type === 'gecit' ? 13 : 9;
   const [A, B, w] = blendAt(z0 + SLAB / 2), mix = (k) => lerp(A.t[k], B.t[k], w);
@@ -109,10 +112,24 @@ export function* buildSlab(world, index, density, colliders) {
   if (bz >= z0 && bz < z0 + SLAB) {
     const f = trailFrame(bz), x = f.x - f.lx * 7.4, zz = bz - f.lz * 7.4, y = Y(x, zz);
     put('board', { x, y, z: zz, ry: f.heading + Math.PI - 0.32, s: 1 });
-    out.boards.push({ x, y, z: zz, ry: f.heading + Math.PI - 0.32, k: Math.floor(bz / REGION) });
+    out.boards.push({ x, y, z: zz, ry: f.heading + Math.PI - 0.32, text: region(Math.floor(bz / REGION)).name });
     out.glows.push({ x, y: y + 2.9, z: zz - 0.6, r: 7, size: 0 });
     for (const q of [-1.1, 1.1]) hit({ x: x + q * Math.cos(f.heading), z: zz - q * Math.sin(f.heading), y: y - 1, r: 0.25, h: 4 });
   }
+  yield;
+  // Yan yol: iki ağzında yön tabelası, kenarlarında kar çubukları
+  const board = (z, side, ry, text) => {
+    const f = trailFrame(z), x = f.x + f.lx * side * 7.6, zz = z + f.lz * side * 7.6, y = Y(x, zz), a = f.heading + ry; put('board', { x, y, z: zz, ry: a, s: 0.8 }); out.boards.push({ x, y, z: zz, ry: a, text, s: 0.8 });
+    for (const q of [-0.95, 0.95]) hit({ x: x + q * Math.cos(a), z: zz - q * Math.sin(a), y: y - 1, r: 0.22, h: 4 });
+  };
+  const road = regionAt(z0 + SLAB / 2).road, inside = (z) => z >= z0 && z < z0 + SLAB;
+  for (const R of new Set([regionAt(z0).road, road, regionAt(z0 + SLAB - 0.01).road])) if (R) {
+    const name = PLACE_NAME[R.place]; if (inside(R.a - 4) && clearRoad(R.a - 4, 4)) board(R.a - 4, -R.side, Math.PI + 0.3 * R.side, `${name} ${R.side > 0 ? '←' : '→'}`); if (inside(R.b + 4) && clearRoad(R.b + 4, 4)) board(R.b + 4, -R.side, -0.3 * R.side, `${name} ${R.side > 0 ? '→' : '←'}`);
+    for (let z = Math.ceil(Math.max(z0, R.a + 30) / 18) * 18; z < Math.min(z0 + SLAB, R.b - 30); z += 18) for (const side of [1, -1]) {
+      const f = roadFrame(R, z), x = f.x + f.lx * side * 5, zz = z + f.lz * side * 5; if (Math.abs(roadOffset(R, z)) < 11.5 || near.some((s) => s.road && s.kind !== 'glaze' && Math.hypot(x - s.x, zz - s.zz) < (s.half || 7))) continue;
+      put('pole', { x, y: Y(x, zz), z: zz, s: 1, rz: (rnd() - 0.5) * 0.12 }); }
+  }
+  for (const s of sites) if (s.kind === 'glaze' && !s.road) for (const e of [1, -1]) { const z = s.z + e * (s.half + 9); if (clearRoad(z, 4)) board(z, e, e > 0 ? 0.3 : Math.PI + 0.3, 'Buzlu Yokuş'); }
   yield;
 
   // --- Orman ve kayalar -------------------------------------------------------
@@ -130,7 +147,7 @@ export function* buildSlab(world, index, density, colliders) {
     const z = z0 + rnd() * SLAB, t = 9 + 260 * rnd() ** 1.6, x = trailX(z) + (rnd() < 0.5 ? 1 : -1) * t / Math.cos(Math.atan(trailDX(z))), [a, b, q] = blendAt(z);
     if (rnd() > lerp(a.t.rocks, b.t.rocks, q) || trailOffset(x, z) ** 2 < 72 || blocked(x, z, -2) || !free(x, z, 1.7)) continue;
     const s = 0.5 + rnd() ** 3 * 2.4, y = Y(x, z); if (steep(x, z, y) > 0.9) continue;
-    put('rock' + (rnd() < 0.5 ? 0 : 1), { x, y: y + s * 0.12, z, ry: rnd() * TAU, s, rx: (rnd() - 0.5) * 0.3, tint: 0.92 + rnd() * 0.1 });
+    put('rock' + (rnd() < 0.5 ? 0 : 1), { x, y: Math.min(y + s * 0.12, low(x, z, s * 0.85) + s * 0.3), z, ry: rnd() * TAU, s, rx: (rnd() - 0.5) * 0.3, tint: 0.92 + rnd() * 0.1 });
     if (s > 0.55) hit({ x, y: y - s * 0.1, z, r: s * 0.92 });
     out.shades.push([x, z, 1.4 * s]);
   }
@@ -184,6 +201,20 @@ function placeSite(W, s, { put, hit, out, rnd, Y }) {
     put('tunnel', { x: s.x, y: s.base, z: s.zz, ry: s.heading, s: 1, sz: s.half / 24 });
     for (let u = -s.half; u <= s.half; u += 1.2) for (const v of [6.3, -6.3]) post(u, v, 0.9, s.base - 3, 9);
     for (const u of [-0.6, 0, 0.6]) { const [x, z] = at(u * s.half, 4.2); out.glows.push({ x, y: s.base + 1, z, r: 9, size: 0, ice: 1 }); }
+    if (s.cave) for (let i = 0; i < 16; i++) { const e = i & 1 ? 1 : -1, [x, z] = at((i / 15 - 0.5) * 2 * (s.half - 3), e * (5.3 + rnd() * 0.5)); put('spire' + (i % 3 ? 0 : 1), { x, y: s.base - 0.2, z, ry: rnd() * TAU, s: 0.14 + rnd() * 0.12, rz: e * 0.25, tint: 1.05 }); }
+  } else if (K === 'alpine') {
+    const y = Y(s.x, s.zz), ry = face(Math.sign(s.o)), c = Math.cos(ry), n = Math.sin(ry), L = (a, b) => [s.x + c * a + n * b, s.zz - n * a + c * b]; put('alpine', { x: s.x, y, z: s.zz, ry, s: 1 });
+    for (const a of [-3.4, 0, 3.4]) for (const b of [-2.4, 0, 2.6]) { const [x, z] = L(a, b); hit({ x, z, y: y - 2, r: 1.9, h: 10 }); } { const [x, z] = L(5.6, -1.3); hit({ x, z, y: y - 1, r: 1.1, h: 3 }); }
+    const [vx, vz] = L(-2.6, -1.4), [gx, gz] = L(0, 6); out.vapor.push({ x: vx, y: y + 8.3, z: vz, size: 1, rise: 11, kind: 0 }); out.glows.push({ x: gx, y: y + 2, z: gz, r: 14, size: 2.6 }); out.shades.push([s.x, s.zz, 7]);
+  } else if (K === 'ruin') {
+    const y = Y(s.x, s.zz), ry = face(Math.sign(s.o)) + s.turn, c = Math.cos(ry), n = Math.sin(ry); put('ruin' + s.v, { x: s.x, y, z: s.zz, ry, s: 1, rz: (rnd() - 0.5) * 0.06, tint: 0.95 });
+    for (const a of [-2, 0, 2]) for (const b of [-1.4, 1.4]) hit({ x: s.x + c * a + n * b, z: s.zz - n * a + c * b, y: y - 2, r: 1.5, h: 7 }); out.shades.push([s.x, s.zz, 4.5]);
+  } else if (K === 'wreck') {
+    const ry = s.heading + s.turn, y = Y(s.x, s.zz); put('wreck', { x: s.x, y: y - 0.75, z: s.zz, ry, s: 1, rz: 0.12 }); for (const u of [-2.4, -0.8, 0.8, 2.4]) hit({ x: s.x + Math.sin(ry) * u, z: s.zz + Math.cos(ry) * u, y: y - 2, r: 1.15, h: 5 });
+  } else if (K === 'fallen') {
+    const e = s.side, ry = Math.atan2(-s.lz * e, s.lx * e) + (rnd() - 0.5) * 0.3 * (s.road ? 1 : 0), c = Math.cos(ry), n = Math.sin(ry), y0 = Y(s.x, s.zz), y1 = Y(s.x + c * 10, s.zz - n * 10); // gövde +X boyunca yolun dışına
+    const t = Math.atan2(y1 - y0, 10); put('fallen', { x: s.x, y: y0 + 0.1, z: s.zz, ry, rz: t, s: 1 });
+    for (let u = 0.45; u < 11; u += 0.9) { const x = s.x + c * u, z = s.zz - n * u; hit({ x, z, y: y0 + Math.tan(t) * u - 2.4, r: 0.45, h: 2.9 }); }
   } else if (K === 'arch') {
     const y = W.trailY(s.z); put('arch', { x: s.x, y: y - 0.4, z: s.zz, ry: s.heading, s: s.size || 1, tint: 0.95 });
     for (const v of [1, -1]) for (const u of [-1, 1]) post(u * 1.3, v * 10.2 * (s.size || 1), 2.3, y - 3, 12);
@@ -202,9 +233,9 @@ function placeSite(W, s, { put, hit, out, rnd, Y }) {
     const y = Y(s.x, s.zz); put('hut', { x: s.x, y, z: s.zz, ry: s.turn, s: 1, tint: 1 }); hit({ x: s.x, z: s.zz, y: y - 1, r: 1.6, h: 5 });
     out.vapor.push({ x: s.x + 0.5, y: y + 3.3, z: s.zz, size: 0.5, rise: 6, kind: 0 }); out.glows.push({ x: s.x + Math.sin(s.turn) * 1.9, y: y + 1, z: s.zz + Math.cos(s.turn) * 1.9, r: 6, size: 1.2 });
   } else if (K === 'tower') {
-    const y = Y(s.x, s.zz); put('tower', { x: s.x, y, z: s.zz, ry: face(Math.sign(s.o)), s: 1 });
-    for (const a of [-1.7, 1.7]) for (const b of [-1.7, 1.7]) hit({ x: s.x + a, z: s.zz + b, y: y - 1, r: 0.35, h: 12 });
-    out.glows.push({ x: s.x, y: y + 9.6, z: s.zz, r: 0, size: 3 });
+    const y = Y(s.x, s.zz); put('tower', { x: s.x, y, z: s.zz, ry: face(Math.sign(s.o)), s: s.size || 1 }); const k = 1.7 * (s.size || 1);
+    for (const a of [-k, k]) for (const b of [-k, k]) hit({ x: s.x + a, z: s.zz + b, y: y - 1, r: 0.35, h: 12 });
+    out.glows.push({ x: s.x, y: y + 9.6 * (s.size || 1), z: s.zz, r: 0, size: 3 });
   } else if (K === 'flags') {
     const y = Math.max(...[-8.5, 8.5].map((v) => Y(...at(0, v)))); put('flags', { x: s.x, y, z: s.zz, ry: s.heading, s: 1 });
     for (const v of [8.5, -8.5]) post(0, v, 0.2, y - 3, 8);

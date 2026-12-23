@@ -9,7 +9,7 @@ export function page(script) {
   return `<!DOCTYPE html>
 <html lang="tr">
 <!--
-  SNOW OFF-ROAD ${VERSION} - gerçek araç içi, çalışan aynalar, sallanan kalp, kamera geçişleri ve grafik modu
+  SNOW OFF-ROAD ${VERSION} - yan yollar ve yeni yerler, vinç, garaj, dokunmatik araç içi, kar küreme aracı, ani tipi ve yıldızlı gece
   Kar sesi kaydı: Ryding, CC0 1.0 (freesound.org/people/Ryding/sounds/94337)
   Kaplamalar: Poly Haven, CC0 1.0 (Rock Face 03: Dario Barresi, Rico Cilliers; Rough Wood: Rob Tuytel)
   Kütüphane: Three.js ${THREE_VERSION} (jsDelivr CDN, yedek: unpkg)

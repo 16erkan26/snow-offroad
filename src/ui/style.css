@@ -28,7 +28,7 @@ svg { display: block; pointer-events: none; }
 #gear { width: 27px; height: 27px; border-radius: 9px; background: #fff; color: #30365a; display: grid; place-items: center; line-height: 1; }
 #gear.rev { background: #ffb526; }
 #trip b { font-size: 19px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#fix { background: var(--red); }
+#fix { background: var(--red); } #winch { background: #e07a1f; }
 #start { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 14px; }
 #place { position: absolute; left: 50%; top: calc(var(--t) + 74px); transform: translateX(-50%); font-size: clamp(30px, 8.4vmin, 58px); line-height: 1; font-weight: 800; letter-spacing: -.01em; text-align: center; text-shadow: 0 3px 0 rgba(38, 44, 92, .55), 0 2px 22px rgba(38, 44, 92, .6); opacity: 0; width: max-content; max-width: 88vw; text-wrap: balance; }
 .held #place { visibility: hidden; }
@@ -39,7 +39,8 @@ svg { display: block; pointer-events: none; }
 
 /* Dokunmatik kontroller */
 .pad { position: absolute; bottom: calc(var(--b) + 4px); display: flex; gap: 16px; pointer-events: auto; touch-action: none; padding: 14px; margin: -14px; }
-#steer { left: calc(var(--l) + 6px); } #pedals { right: calc(var(--r) + 4px); align-items: flex-end; }
+#steer { left: calc(var(--l) + 6px); } #pedals { right: calc(var(--r) + 4px); align-items: flex-end; pointer-events: none; } /* frenin üstündeki boşluk araç içi ekrana açık kalır */
+#pedals .hold { pointer-events: auto; position: relative; } #pedals .hold::after { content: ""; position: absolute; inset: -12px; }
 .hold { width: var(--btn); height: var(--btn); border-radius: 50%; background: var(--slate); border: 4px solid var(--rim); display: grid; place-items: center; transition: transform .08s, background .08s; }
 .hold svg { width: 56%; height: auto; }
 #brake { border-radius: 26% 26% 30% 30%; height: calc(var(--btn) * .92); }
@@ -48,7 +49,11 @@ svg { display: block; pointer-events: none; }
 .hold.on { background: rgba(120, 130, 190, .95); transform: scale(.93) translateY(3px); }
 #gas.on { transform: skewX(-6deg) scale(.94) translateY(3px); }
 #cam { position: absolute; pointer-events: auto; right: calc(var(--r) + 8px); bottom: calc(var(--b) + var(--btn) * 1.36 + 26px); width: 66px; height: 66px; border-radius: 50%; background: var(--slate); border: 3.5px solid #8fd2ff; color: #a9ddff; display: grid; place-items: center; }
-.keys .pad { display: none; } .keys #cam { bottom: calc(var(--b) + 4px); }
+/* Yatay telefonda fren düğmesi araç içi ekranı örter: aynı dört düğme sağ üstte de durur */
+#keys { position: absolute; top: var(--t); right: var(--r); display: grid; grid-template-columns: repeat(2, 42px); gap: 6px; pointer-events: auto; } #keys button { height: 42px; border-radius: 13px; background: var(--slate); border: 2.5px solid var(--rim); display: grid; place-items: center; } #keys svg { width: 24px; } #keys [aria-pressed=true] { background: #ffcf8a; color: #2a2350; }
+@media (orientation: portrait) { #keys { display: none !important; } }
+#horn { position: absolute; pointer-events: auto; left: calc(var(--l) + 10px); bottom: calc(var(--b) + var(--btn) + 26px); width: 60px; height: 60px; border-radius: 50%; background: var(--slate); border: 3.5px solid var(--rim); display: grid; place-items: center; } #horn.on { background: rgba(120, 130, 190, .95); }
+.keys .pad { display: none; } .keys #horn { bottom: calc(var(--b) + 4px); } .keys #cam { bottom: calc(var(--b) + 4px); }
 
 /* Başlangıç ve duraklatma */
 #menu { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: calc(var(--t) + 14px) calc(var(--r) + 8px) calc(var(--b) + 10px) calc(var(--l) + 8px); background: linear-gradient(90deg, rgba(38, 44, 92, .72), rgba(38, 44, 92, 0) 56%); transition: opacity .45s; }
@@ -71,6 +76,17 @@ body:not(.menu) #menu { opacity: 0; pointer-events: none; visibility: hidden; tr
 #toast.show { animation: place 1.7s ease-out both; } .held #toast { visibility: hidden; }
 body:not(.menu):not(.held) #info { display: none; } /* sürüm ve FPS sürerken görünmez */
 #paused h2 { margin: 0 0 6px; font-size: 38px; line-height: 1; font-weight: 800; }
+#toast.show.long { animation-duration: 4s; }
+/* Garaj */
+#garagePanel { position: fixed; right: 0; top: 0; bottom: 0; width: min(48vw, 430px); display: flex; flex-direction: column; background: rgba(38, 44, 92, .93); padding: calc(var(--t) + 2px) calc(var(--r) + 2px) 0 18px; }
+#garagePanel header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; } #garagePanel h2 { margin: 0; font-size: 28px; line-height: 1; font-weight: 800; } #garageClose { font-size: 18px; min-height: 46px; padding: 6px 22px; border-radius: 16px; box-shadow: 0 4px 0 #8f1822; }
+#garageBody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 13px; padding: 2px 2px calc(var(--b) + 6px); } #garageBody, #garageBody * { touch-action: pan-y; }
+.g > span, .g div > span { display: block; font-size: 14px; line-height: 1.2; margin-bottom: 5px; color: #c9d3ff; } .sws { display: flex; flex-wrap: wrap; gap: 9px; } .sw { width: 42px; height: 42px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .45); } .sw[aria-checked=true] { border-color: #fff; box-shadow: 0 0 0 3px #ffc561; }
+.g .seg { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; } .g .seg button { padding: 0 12px; font-size: 15px; min-height: 42px; }
+.heart { display: flex; gap: 14px; align-items: center; } #heartPic { position: static; width: 92px; height: 92px; flex: none; clip-path: path("M46 84C20 64 9 48 9 32 9 19 19 10 30 10c7 0 13 4 16 9 3-5 9-9 16-9 11 0 21 9 21 22 0 16-11 32-37 52Z"); }
+.heart label { display: flex; align-items: center; gap: 9px; margin-top: 10px; font-size: 14px; color: #c9d3ff; } #g-text { width: 130px; min-height: 42px; border-radius: 12px; border: 2.5px solid var(--rim); background: #fff; color: #30365a; font: 700 17px/1 "Baloo 2", ui-rounded, system-ui, sans-serif; padding: 0 10px; -webkit-user-select: text; user-select: text; }
+.garaging #menu, .garaging #paused, .garaging #hud { visibility: hidden; } .garaging #info { display: none !important; }
+@media (orientation: portrait) { #garagePanel { top: auto; left: 0; width: auto; height: 54%; border-radius: 24px 24px 0 0; padding: 16px calc(var(--r) + 2px) 0 calc(var(--l) + 2px); } }
 /* Fotoğraf modu */
 #shoot, #shot, #journal { position: fixed; inset: 0; }
 #shoot { pointer-events: none; } #shoot > * { pointer-events: auto; position: absolute; }
@@ -95,5 +111,5 @@ body:not(.menu):not(.held) #info { display: none; } /* sürüm ve FPS sürerken 
 #error { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; background: #4a5298; font-size: 18px; z-index: 9; }
 #error p { max-width: 34ch; margin: 0 auto; } #reload { margin-top: 22px; }
 @media (orientation: portrait) { #toast { top: calc(var(--t) + 72px); } .held #info { top: calc(var(--t) + 60px); } #menu { background: linear-gradient(180deg, rgba(38, 44, 92, .72), rgba(38, 44, 92, 0) 36%); } #place { top: calc(var(--t) + 122px); } }
-@media (max-height: 460px) { #menu h1 { font-size: 46px; } #menu h1 + p { margin-top: 8px; font-size: 16px; } .cta { font-size: 21px; min-height: 54px; padding: 10px 30px; } #help { margin-top: 14px; font-size: 14px; } #cam { width: 56px; height: 56px; } #paused { gap: 9px; } .seg button { min-height: 40px; } .held #paused .chip { min-height: 46px; } #paused h2 { font-size: 32px; } }
+@media (max-height: 460px) { #menu h1 { font-size: 46px; } #menu h1 + p { margin-top: 8px; font-size: 16px; } .cta { font-size: 21px; min-height: 54px; padding: 10px 30px; } #help { margin-top: 14px; font-size: 14px; } #cam { width: 56px; height: 56px; } #horn { width: 52px; height: 52px; bottom: calc(var(--b) + var(--btn) + 18px); } #paused { gap: 9px; } .seg button { min-height: 40px; } .held #paused .chip { min-height: 46px; } #paused h2 { font-size: 32px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

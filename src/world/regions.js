@@ -3,6 +3,7 @@
 // açılışta aynıdır ve hiç bitmez. Three.js'e bağımlı değildir.
 import { mulberry32, smoothstep } from '../core/math.js';
 import { straightest, trailFrame } from './path.js';
+import { planRoad, roadSites } from './roads.js';
 
 export const REGION = 1100;
 
@@ -101,14 +102,19 @@ export function region(k) {
   } else {
     add('arch', 220 + J(40), 0, { size: 1.15 }); add('arch', 420 + J(40), 0, { size: 1.4 }); bridge(600, 'stone'); add('arch', 800 + J(40), 0, { size: 1.25 });
   }
-  const out = { k, type, t, name, z0, sites, seed: Math.floor(r() * 1e6) };
+  // Yan yol ve yoldaki doğal engeller kendi rastgele dizilerini kullanır: önceki sürümlerin dünyası yerinde kalır
+  const seed = Math.floor(r() * 1e6), r2 = rndOf(k, 11), road = planRoad(k, z0, type, t.floor, sites, r2);
+  const more = (kind, z, o, x) => sites.push({ kind, z, o, k, seed: Math.floor(r2() * 1e6), ...x });
+  if (road) roadSites(road, r2, more);
+  if (k !== 0 && ['orman', 'derin', 'kaplica', 'kaya', 'ucurum'].includes(type)) { const side = r2() < 0.5 ? 1 : -1; for (let i = 0; i < 20; i++) { const z = z0 + 120 + r2() * 860; if (sites.every((s) => Math.abs(s.z - z) > (s.half || s.along || 0) + (s.road ? 45 : 32)) && !(road && (Math.abs(z - road.a) < 70 || Math.abs(z - road.b) < 70))) { more('fallen', z, side * 3.1, { side }); break; } } }
+  const out = { k, type, t, name, z0, sites, road, seed };
   cache.set(k, out);
   if (cache.size > 60) cache.delete(cache.keys().next().value);
   return out;
 }
 /** Bölgede görülecek yerlerin kısa adları (yol günlüğü için). */
-const SIGHTS = [[(s) => s.kind === 'chasm', 'şelale ve asma köprü'], [(s) => s.kind === 'tunnel', 'buz tüneli'], [(s) => s.kind === 'chapel', 'köy meydanı'], [(s) => s.kind === 'ship', 'buzda kalmış gemi'], [(s) => s.kind === 'pool', 'sıcak pınarlar'], [(s) => s.kind === 'arch', 'taş kemerler'], [(s) => s.kind === 'fall' || s.kind === 'lake', 'buz şelalesi'], [(s) => s.kind === 'cross', 'donmuş göl'], [(s) => s.kind === 'flags', 'dua bayrakları'], [(s) => s.kind === 'log', 'devrik dev çamlar'], [(s) => s.kind === 'tower', 'gözetleme kulesi'], [(s) => s.style === 'stone', 'taş köprü'], [(s) => s.style === 'wood', 'ahşap köprü'], [(s) => s.kind === 'cabin', 'kulübe']];
-export function sightsOf(k) { const S = region(k).sites; return SIGHTS.filter(([f]) => S.some(f)).slice(0, 2).map((q) => q[1]).join(', '); }
+const SIGHTS = [[(s) => s.kind === 'ruin', 'terk edilmiş köy'], [(s) => s.kind === 'alpine', 'dağ kulübesi'], [(s) => s.kind === 'tower' && s.road, 'gözetleme kulesi'], [(s) => s.cave, 'buz mağarası'], [(s) => s.kind === 'chasm', 'şelale ve asma köprü'], [(s) => s.kind === 'tunnel' && !s.cave, 'buz tüneli'], [(s) => s.kind === 'chapel', 'köy meydanı'], [(s) => s.kind === 'ship', 'buzda kalmış gemi'], [(s) => s.kind === 'pool', 'sıcak pınarlar'], [(s) => s.kind === 'arch', 'taş kemerler'], [(s) => s.kind === 'fall' || s.kind === 'lake', 'buz şelalesi'], [(s) => s.kind === 'cross', 'donmuş göl'], [(s) => s.kind === 'flags', 'dua bayrakları'], [(s) => s.kind === 'log', 'devrik dev çamlar'], [(s) => s.kind === 'tower', 'gözetleme kulesi'], [(s) => s.style === 'stone', 'taş köprü'], [(s) => s.style === 'wood', 'ahşap köprü'], [(s) => s.kind === 'cabin', 'kulübe']];
+export function sightsOf(k) { const S = region(k).sites; return SIGHTS.filter(([f]) => S.some(f)).slice(0, 3).map((q) => q[1]).join(', '); }
 export const regionAt = (z) => region(Math.floor(z / REGION));
 
 /** Sınırda yumuşak geçiş: [bölge a, bölge b, b'nin ağırlığı] */

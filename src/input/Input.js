@@ -18,17 +18,20 @@ export class Input {
   _keyboard() {
     const drive = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
     addEventListener('keydown', (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input[type=text]')) return;
       if (drive.has(e.code)) { this.keys.add(e.code); if (this.enabled) e.preventDefault(); this.handlers.keyboard?.(); return; }
       if (e.repeat) return;
       if (e.code === 'KeyC') this.handlers.camera?.();
       if (e.code === 'KeyV') this.handlers.fov?.();
       if (e.code === 'KeyF') this.handlers.photo?.();
+      if (e.code === 'KeyX') this.handlers.winch?.();
+      if (e.code === 'KeyH') this.handlers.horn?.(true);
+      if (/^Digit[1-4]$/.test(e.code)) this.handlers.key?.(+e.code[5] - 1);
       if (e.code === 'KeyR') this.handlers.reset?.();
       if (e.code === 'Escape' || e.code === 'KeyP') this.handlers.pause?.();
       if (e.code === 'Enter' && !e.target.closest?.('button, input')) this.handlers.start?.();
     });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'KeyH') this.handlers.horn?.(false); });
   }
 
   /**
@@ -65,11 +68,11 @@ export class Input {
   }
 
   /** Boş alanda sürükleme: etrafa bakış. Direksiyon ve pedallarla aynı anda çalışır. */
-  drag(el, onMove, onHold) {
-    let id = null, x = 0, y = 0;
-    el.addEventListener('pointerdown', (e) => { if (e.button || id !== null || !this.enabled) return; id = e.pointerId; x = e.clientX; y = e.clientY; try { el.setPointerCapture(id); } catch { /* önemsiz */ } onHold(true); });
+  drag(el, onMove, onHold, onTap) {
+    let id = null, x = 0, y = 0, x0 = 0, y0 = 0, t0 = 0;
+    el.addEventListener('pointerdown', (e) => { if (e.button || id !== null || !this.enabled) return; id = e.pointerId; x0 = x = e.clientX; y0 = y = e.clientY; t0 = e.timeStamp; try { el.setPointerCapture(id); } catch { /* önemsiz */ } onHold(true); });
     el.addEventListener('pointermove', (e) => { if (e.pointerId !== id) return; const h = Math.max(320, Math.min(innerWidth, innerHeight)); onMove((e.clientX - x) / h, (e.clientY - y) / h); x = e.clientX; y = e.clientY; });
-    const end = (e) => { if (e.pointerId === id) { id = null; onHold(false); } };
+    const end = (e) => { if (e.pointerId === id) { id = null; onHold(false); if (e.type === 'pointerup' && Math.hypot(e.clientX - x0, e.clientY - y0) < 12 && e.timeStamp - t0 < 450) onTap?.(e.clientX, e.clientY); } };
     for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(n, end);
     (this._zones ||= []).push(() => { if (id !== null) { id = null; onHold(false); } }); // parmağın kalktığı haber verilmezse bakış kilitli kalmasın
   }

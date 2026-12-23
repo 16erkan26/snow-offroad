@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { sdfGeometry } from '../core/Sdf.js';
 import { MIRROR } from './Mirrors.js';
 
-const TEXT = 'mikomeli', S = 0.128, STRING = 0.05, LEN = STRING + 0.075, SPAN = 1.32;
+const S = 0.128, STRING = 0.05, LEN = STRING + 0.075, SPAN = 1.32;
 const DOWN = new THREE.Vector3(0, -1, 0), _q = new THREE.Quaternion(), _g = new THREE.Vector3(), _d = new THREE.Vector3();
 
 /** Düz kalp eğrisi (birim ölçek, ucu y=0). */
@@ -16,18 +16,19 @@ function heart(x, y) {
 export class Charm {
   constructor(parent, envMap) {
     this.pivot = new THREE.Group(); this.pivot.position.set(MIRROR.x, MIRROR.y - MIRROR.h / 2 + 0.004, MIRROR.z - 0.012); parent.add(this.pivot);
-    const r = 0.0125, T = 0.004;
+    this.text = 'mikomeli'; this.color = '#dc1f30'; const r = 0.0125, T = 0.004;
     const geo = sdfGeometry((x, y, z) => { const a = heart(x / S, y / S) * S * 0.95 + r, b = Math.abs(z) - T; return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - r; }, [-0.092, -0.012, -0.024], [0.092, 0.152, 0.024], 0.0062);
     const c = (this.canvas = document.createElement('canvas')); c.width = c.height = 512;
     this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
     this.mat = new THREE.MeshStandardMaterial({ envMap, color: 0xffffff, roughness: 0.22, metalness: 0 });
+    this.edge = { value: new THREE.Color(0.66, 0.012, 0.030) };
     this.mat.customProgramCacheKey = () => 'kalp';
     this.mat.onBeforeCompile = (s) => {
-      s.uniforms.uHeart = { value: this.tex };
+      s.uniforms.uHeart = { value: this.tex }; s.uniforms.uEdge = this.edge;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHp, vHn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHp = position; vHn = normal;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHp, vHn; uniform sampler2D uHeart;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHp, vHn; uniform sampler2D uHeart; uniform vec3 uEdge;')
         .replace('#include <color_fragment>', `vec2 hu = vec2(0.5 + (vHn.z < 0.0 ? -1.0 : 1.0) * vHp.x / ${(S * SPAN).toFixed(4)}, vHp.y / ${(S * SPAN).toFixed(4)} + 0.09);
-vec3 hc = mix(vec3(0.66, 0.012, 0.030), texture2D(uHeart, hu).rgb, smoothstep(0.45, 0.8, abs(vHn.z))); diffuseColor.rgb = hc;`)
+vec3 hc = mix(uEdge, texture2D(uHeart, hu).rgb, smoothstep(0.45, 0.8, abs(vHn.z))); diffuseColor.rgb = hc;`)
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += hc * 0.20;'); // ters ışıkta da yazı okunur
     };
     this.heart = new THREE.Mesh(geo, this.mat); this.heart.position.y = -STRING - S * 0.985;
@@ -35,17 +36,21 @@ vec3 hc = mix(vec3(0.66, 0.012, 0.030), texture2D(uHeart, hu).rgb, smoothstep(0.
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0055, 0.0013, 6, 16).translate(0, -STRING - 0.004, 0), new THREE.MeshStandardMaterial({ envMap, color: 0xe8d9a8, metalness: 1, roughness: 0.25 }));
     this.ring = ring; this.twist = new THREE.Group(); this.twist.add(this.heart, ring); this.pivot.add(string, this.twist);
     this.p = new THREE.Vector3(0, -LEN, 0); this.v = new THREE.Vector3(); this.a = 0; this.w = 0;
-    this._draw(); document.fonts?.load?.('800 80px "Baloo 2"', TEXT).then(() => this._draw(), () => {});
+    this._draw(); document.fonts?.load?.('800 80px "Baloo 2"', 'mikomeli').then(() => this._draw(), () => {});
   }
 
+  /** Kalbin rengi ve üstündeki yazı. */
+  dress(color, text) { if (color === this.color && text === this.text) return; this.color = color; this.text = text; this._draw(); }
+
   _draw() {
+    const TEXT = this.text, C = new THREE.Color(this.color), tone = (k) => `#${(k > 0 ? C.clone().lerp(new THREE.Color(1, 1, 1), k) : C.clone().multiplyScalar(1 + k)).getHexString()}`; if (this.color === '#dc1f30') this.edge.value.setRGB(0.66, 0.012, 0.030); else this.edge.value.copy(C).multiplyScalar(0.92);
     const g = this.canvas.getContext('2d'), k = 512 / SPAN, Y = (y) => 512 - (y / SPAN + 0.09) * 512;
-    const f = g.createRadialGradient(170, 170, 20, 256, 260, 330); f.addColorStop(0, '#ff5a63'); f.addColorStop(0.5, '#dc1f30'); f.addColorStop(1, '#a30f22'); g.fillStyle = f; g.fillRect(0, 0, 512, 512);
+    const f = g.createRadialGradient(170, 170, 20, 256, 260, 330); f.addColorStop(0, tone(0.14)); f.addColorStop(0.5, this.color); f.addColorStop(1, tone(-0.5)); g.fillStyle = f; g.fillRect(0, 0, 512, 512);
     // Kenarda beyaz dikiş
     g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 4; g.setLineDash([13, 9]); g.beginPath();
     const s = 0.84, X = (x) => 256 + x * s * k, V = (y) => Y(0.52 + (y - 0.52) * s); g.moveTo(X(0), V(0)); g.lineTo(X(0.5), V(0.5)); g.arc(X(0.25), V(0.75), 0.35355 * s * k, Math.PI / 4, -Math.PI * 3 / 4, true); g.arc(X(-0.25), V(0.75), 0.35355 * s * k, -Math.PI / 4, Math.PI * 3 / 4, true); g.closePath(); g.stroke(); g.setLineDash([]);
     let z = 130; const font = () => { g.font = `800 ${z}px "Baloo 2", ui-rounded, "SF Pro Rounded", system-ui, sans-serif`; }; font(); while (z > 30 && g.measureText(TEXT).width > 372) { z -= 2; font(); }
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 9; g.strokeStyle = '#7d0a1a'; g.strokeText(TEXT, 256, Y(0.70)); g.fillStyle = '#fff'; g.fillText(TEXT, 256, Y(0.70));
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 9; g.strokeStyle = tone(-0.72); g.strokeText(TEXT, 256, Y(0.70)); g.fillStyle = '#fff'; g.fillText(TEXT, 256, Y(0.70));
     this.tex.needsUpdate = true;
   }
 

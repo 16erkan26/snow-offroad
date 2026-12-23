@@ -63,7 +63,7 @@ export class Environment {
     this.scene.fog.density = 0.0017 * fog * (1 - 0.12 * night) * (1 + 0.35 * snow + 2.7 * storm * storm + 0.7 * storm);
     this.hemi.color.set(PAL.hemiSky).lerp(_c.set(0x7f9cff), night); this.hemi.groundColor.set(PAL.hemiGround).lerp(_c.set(0x6f83d6), night);
     this.hemi.intensity = lerp(2.35, 1.15, night) * (1 - 0.06 * storm);
-    this.sun.color.set(PAL.sun).lerp(_c.set(0xb9d0ff), night); this.sun.intensity = lerp(3.4, 1.25, night) * (1 - 0.72 * storm);
+    this.sun.color.set(PAL.sun).lerp(_c.set(0xb9d0ff), night); this.sun.intensity = lerp(3.4, 1.7, night) * (1 - 0.72 * storm);
   }
 
   _sky(small = false) {
@@ -101,7 +101,16 @@ export class Environment {
             vec2 q = d.xz / (abs(d.y) + 0.35);
             vec2 g = q * 90.0, id = floor(g); float r = h(id);
             float star = step(0.965, r) * smoothstep(0.34, 0.05, length(fract(g) - 0.5 - (vec2(h(id + 3.1), h(id + 7.7)) - 0.5) * 0.4)) * (0.6 + 0.4 * sin(uTime * 2.0 + r * 900.0));
-            c += star * uNight * smoothstep(0.05, 0.3, d.y) * vec3(0.8, 0.88, 1.0);
+            float high = uNight * smoothstep(0.05, 0.3, d.y);
+            c += star * high * vec3(0.8, 0.88, 1.0);
+            // İnce yıldız tozu ve Samanyolu şeridi
+            vec2 g2 = q * 210.0, id2 = floor(g2); float r2 = h(id2 + 5.0), mw = d.x * 0.62 + d.z * 0.36 - d.y * 0.52 + 0.34, band = exp(-mw * mw * 17.0), dust = texture2D(uNoise, q * 0.55).r * 0.6 + texture2D(uNoise, q * 1.9 + 0.2).g * 0.4;
+            c += step(0.975 - 0.05 * band, r2) * smoothstep(0.42, 0.08, length(fract(g2) - 0.5)) * (0.20 + 0.45 * h(id2 + 8.0)) * high * mix(vec3(1.0, 0.86, 0.72), vec3(0.72, 0.84, 1.0), h(id2 + 2.0));
+            c += band * smoothstep(0.30, 0.72, dust) * high * vec3(0.13, 0.15, 0.27);
+            // Kayan yıldız: on saniyede bir, yarım saniye
+            float sk = floor(uTime / 9.0), st = (uTime - sk * 9.0 - 2.0 - 4.0 * h(vec2(sk, 3.0))) / 0.75;
+            if (st > 0.0 && st < 1.0 && h(vec2(sk, 8.0)) > 0.35) { vec2 a0 = vec2(h(vec2(sk, 1.0)) - 0.5, h(vec2(sk, 2.0)) - 0.2) * 1.7, dr = normalize(vec2(h(vec2(sk, 4.0)) - 0.5, -0.45)), rel = q - a0 - dr * st * 0.75; float al = clamp(dot(rel, -dr), 0.0, 0.24);
+              c += smoothstep(0.0055, 0.0, length(rel + dr * al)) * (1.0 - al / 0.24) * sin(st * 3.1416) * high * vec3(1.7, 1.9, 2.3); }
             // Kutup ışığı: kıvrılan iki perde
             for (int i = 0; i < 2; i++) {
               float k = float(i); vec2 u = d.xz / (d.y + 0.22);
@@ -111,7 +120,7 @@ export class Environment {
               c += a * uNight * mix(vec3(0.1, 0.85, 0.5), vec3(0.42, 0.25, 0.85), smoothstep(0.25, 0.75, d.y) + k * 0.25) * 0.62;
             }
             c = mix(c, vec3(1.5, 1.6, 1.8) * (0.72 + 0.4 * n(d.xy * 260.0)), smoothstep(0.99935, 0.99955, m) * moon);
-            c += vec3(0.45, 0.58, 0.9) * pow(m, 700.0) * 0.4 * moon;
+            c += vec3(0.45, 0.58, 0.9) * (pow(m, 700.0) * 0.5 + pow(m, 60.0) * 0.12) * moon;
           }
           if (uStorm > 0.004) { // kapalı gök: ufuktaki sisle aynı renge kavuşur, bulut dokusu hafifçe seçilir
             float cl = texture2D(uNoise, d.xz / (max(d.y, 0.0) + 0.3) * 0.12 + uTime * 0.002).r;

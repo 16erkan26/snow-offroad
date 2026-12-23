@@ -1,5 +1,6 @@
 // Yakından bakınca ortaya çıkan yüzey ayrıntısı: karda tane ve parıltı, ahşapta damar, taşta pürüz.
 // Köşe renginden malzemeyi anlar; doku dosyası gerekmez. Uzakta kendiliğinden kapanır.
+import * as THREE from 'three';
 import { NOISE } from './noise.js';
 import { TEX } from './textures.js';
 import { MOOD } from './atmosphere.js';
@@ -7,10 +8,13 @@ import { SUN_DIR } from './path.js';
 
 const SUN = `vec3(${SUN_DIR.map((n) => n.toFixed(5)).join(',')})`;
 
+/** Kamera ile araç arası (kamera uzayında aracın yeri; w: 1 açık). Araya giren dallar burada erir. */
+export const CUT = { value: new THREE.Vector4(0, 0, -7, 0) };
+
 /** Lambert malzemeye ayrıntı ekler. sway: rüzgârda salınan ağaç. */
-export function detail(m, { sway = false, time = { value: 0 }, scale = 1, fade = false, real = !sway } = {}) {
+export function detail(m, { sway = false, time = { value: 0 }, scale = 1, fade = false, cut = false, real = !sway } = {}) {
   if (real) m.userData.tex = TEX.value;
-  m.customProgramCacheKey = () => `detail${sway}${scale}${fade}${real}`;
+  m.customProgramCacheKey = () => `detail${sway}${scale}${fade}${real}${cut}`;
   m.onBeforeCompile = (s) => {
     s.uniforms.uNoise = NOISE; s.uniforms.uTex = TEX; s.uniforms.uNight = MOOD.night; s.uniforms.uTime = time;
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vDp, vDn; uniform float uTime;${real ? '\nattribute vec4 grain; varying vec3 vGr;' : ''}`)
@@ -22,8 +26,14 @@ ${sway ? `{ float ph = instanceMatrix[3].x * 0.05 + instanceMatrix[3].z * 0.04, 
   transformed.x += w * w * 0.0016 * g * (sin(uTime * 1.15 + ph * 3.0) + 0.6); transformed.z += w * w * 0.0011 * g * cos(uTime * 0.93 + ph * 4.0);
   transformed.y += 0.012 * g * sin(uTime * 2.1 + position.x * 2.0 + position.z * 1.7 + ph) * length(position.xz); }` : ''}
 #endif`);
+    if (cut) {
+      s.uniforms.uCut = CUT; s.vertexShader = s.vertexShader.replace('varying vec3 vDp, vDn;', 'varying vec3 vDp, vDn, vCut;').replace('#include <project_vertex>', '#include <project_vertex>\nvCut = mvPosition.xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+if (uCut.w > 0.0) { float k = clamp(dot(vCut, uCut.xyz) / dot(uCut.xyz, uCut.xyz), 0.0, 0.9), d = length(vCut - uCut.xyz * k), a = min(smoothstep(1.1, 2.9, d), smoothstep(1.6, 4.0, length(vCut)));
+  if (a < 0.999 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy) + 3.0, vec2(0.06711056, 0.00583715)))) >= a * uCut.w + 1.0 - uCut.w) discard; }`).replace('#include <common>', '#include <common>\nvarying vec3 vCut; uniform vec4 uCut;');
+    }
     if (fade) { // geçiş hâlindeki örnek: renk yerine (ton, görünürlük, yön) taşır; iki düzey aynı ekran deseninde birbirini tamamlar
-      s.vertexShader = s.vertexShader.replace('varying vec3 vDp, vDn;', 'varying vec3 vDp, vDn; varying vec2 vFade;').replace('#include <color_vertex>', 'vColor = vec4(color * instanceColor.r, 1.0); vFade = instanceColor.gb;');
+      s.vertexShader = s.vertexShader.replace(/varying vec3 vDp, vDn(, vCut)?;/, '$& varying vec2 vFade;').replace('#include <color_vertex>', 'vColor = vec4(color * instanceColor.r, 1.0); vFade = instanceColor.gb;');
       s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n{ float n = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))); if (vFade.y > 0.5 ? n > vFade.x : n <= vFade.x) discard; }').replace('#include <common>', 'varying vec2 vFade;\n#include <common>');
     }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>

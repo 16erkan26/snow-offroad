@@ -4,7 +4,7 @@
 // Aracın çevresindeki 64x64 m'lik pencere, 8 m'lik karolardan oluşan sarmal (toroidal) bir
 // dizidir. Pencereden çıkan değişmiş karolar saklanır: izler geri dönünce yerinde durur.
 import { SNOW } from '../config.js';
-import { clamp, lerp, moveToward, smoothstep } from '../core/math.js';
+import { clamp, lerp, moveToward, smoothstep, len2 } from '../core/math.js';
 import { trailOffset, trailFrame } from '../world/path.js';
 
 const TILE = 64, SLOTS = 8, N = TILE * SLOTS, Q = 8000, MAX_TILES = 1600;
@@ -36,6 +36,7 @@ export class SnowField {
     this.store = new Map();
     this.rows = null;            // görünüm için değişen satır aralığı [min,max] ya da 'all'
     this.lastPose = null;
+    this.plow = null;            // küreme aracının açtığı şerit {a, b, o}
     this._n = { x: 0, y: 1, z: 0 };
   }
 
@@ -59,7 +60,7 @@ export class SnowField {
     for (const d of this.decks) { // tabliyede normal yalnızca köprü eğiminden gelir
       const y = this.deckAt(x, z);
       if (y < -1e8 || y < this._snowContact(x, z, 0.9) - 0.02) continue;
-      const u = (x - d.x) * d.fx + (z - d.z) * d.fz, g = (d.y(u + 0.4) - d.y(u - 0.4)) / 0.8, l = 1 / Math.hypot(g, 1);
+      const u = (x - d.x) * d.fx + (z - d.z) * d.fz, g = (d.y(u + 0.4) - d.y(u - 0.4)) / 0.8, l = 1 / len2(g, 1);
       o.x = -d.fx * g * l; o.y = l; o.z = -d.fz * g * l;
       return o;
     }
@@ -142,16 +143,36 @@ export class SnowField {
 
   _load(tx, tz, key) {
     const ox = (tx & (SLOTS - 1)) * TILE, oz = (tz & (SLOTS - 1)) * TILE, t = this.store.get(key), r = this.res, keep = t ? Math.exp((t.fall - this.fall) * 0.005) : 0;
-    const near = this.trail && Math.abs(trailOffset((tx + 0.5) * TILE * r, (tz + 0.5) * TILE * r)) < 9;
-    for (let j = 0; j < TILE; j++) for (let i = 0; i < TILE; i++) {
-      let v = 0;
-      if (near) {
-        const x = (tx * TILE + i) * r, z = (tz * TILE + j) * r, o = trailOffset(x, z);
-        if (Math.abs(o) < 2) v = oldRut(o) * Math.min(1, this.hf.sample(this.hf.depth, x, z) / 0.7);
+    const mx = (tx + 0.5) * TILE * r, mz = (tz + 0.5) * TILE * r, near = this.trail && Math.abs(trailOffset(mx, mz)) < 12, side = this.trail && !!this.world?.sideOffset && Math.abs(this.world.sideOffset(mx, mz)) < 11;
+    const P = this.plow, W = this.world;
+    for (let j = 0; j < TILE; j++) {
+      // Yola uzaklık satır boyunca doğrusaldır: ilk hücre ve adım yeter
+      const z = (tz * TILE + j) * r, x0 = tx * TILE * r, a0 = near || side ? trailOffset(x0, z) : 0, da = near || side ? trailOffset(x0 + 1, z) - a0 : 0, b0 = side ? W.sideOffset(x0, z) : 0, db = side ? W.sideOffset(x0 + 1, z) - b0 : 0, plow = near && P && z > P.a && z < P.b;
+      for (let i = 0; i < TILE; i++) {
+        let v = 0; const x = x0 + i * r, o = a0 + da * i * r;
+        if (near) {
+          if (o < 2 && o > -2) v = oldRut(o) * Math.min(1, this.hf.sample(this.hf.depth, x, z) / 0.7);
+          if (plow && Math.abs(o - P.o) < 2.9) v = this._plowed(o, x, z, v);
+        }
+        if (side && !v && (o > 2 || o < -2)) { const q = b0 + db * i * r; if (q < 2 && q > -2) v = oldRut(q) * Math.min(1, this.hf.sample(this.hf.depth, x, z) / 0.7); } // yan yoldan da daha önce biri geçmiş
+        if (t) v += (t[j * TILE + i] / Q - v) * keep; // uzaktayken yağan kar izi örter
+        this.data[(oz + j) * N + ox + i] = v;
       }
-      if (t) v += (t[j * TILE + i] / Q - v) * keep; // uzaktayken yağan kar izi örter
-      this.data[(oz + j) * N + ox + i] = v;
     }
+  }
+
+  /** Kürenmiş şeritte yüzey farkı: ortası sıyrılmış, dış kenarında set. */
+  _plowed(o, x, z, old) {
+    const p = this.plow, d = this.hf.sample(this.hf.depth, x, z), q = (o - p.o) * Math.sign(p.o), k = 1 - smoothstep(1.55, 1.85, Math.abs(q)), cut = -0.72 * d + (hash(Math.round(x / this.res), Math.round(z / this.res)) - 0.5) * 0.03;
+    const v = Math.min(old, old + (cut - old) * k); return q > 1.7 && old > -0.3 ? Math.max(v, 0.26 * Math.sin(Math.PI * clamp((q - 1.7) / 1.2, 0, 1)) * Math.min(1, d)) : v;
+  }
+  /** Küreme aracı z'ye kadar geldi: şerit uzar, penceredeki kar hemen açılır. */
+  plowTo(z, dir, o) {
+    const p = this.plow, from = dir < 0 ? p.a : p.b; if ((z - from) * dir < 0.25) return;
+    if (dir < 0) p.a = z; else p.b = z;
+    if (Math.abs(z / this.res / TILE - this.cz) > 5 || Math.abs(z - from) > 4) return;
+    const f = trailFrame(z), x = f.x + f.lx * o, c = z + f.lz * o, a = Math.min(z, from), b = Math.max(z, from);
+    this._edit(x - 3.4, c - 2.2, x + 3.4, c + 2.2, (cx, cz, old) => { const u = trailOffset(cx, cz); return Math.abs(u - o) > 2.9 || (cz - f.lz * u - a) < -0.15 || (cz - f.lz * u - b) > 0.15 ? old : this._plowed(u, cx, cz, old); });
   }
 
   /** Yol koridorunun dışına (sıradağların ardına) çıkmayı önler. */
@@ -190,7 +211,7 @@ export class SnowField {
    * Son konumdan bu yana 12 cm aralıklarla ara değerlenir; hız ne olursa olsun iz kesintisizdir.
    */
   stampVehicle(pose, size) {
-    const l = this.lastPose, moved = l ? Math.hypot(pose.x - l.x, pose.z - l.z) : 99;
+    const l = this.lastPose, moved = l ? len2(pose.x - l.x, pose.z - l.z) : 99;
     if (moved < 0.01) return;
     const n = moved > 6 ? 1 : Math.max(1, Math.ceil(moved / 0.12));
     for (let s = 1; s <= n; s++) {
@@ -204,38 +225,47 @@ export class SnowField {
     this.lastPose = { x: pose.x, z: pose.z, wheels: pose.wheels.map((w) => ({ x: w.x, z: w.z, y: w.y })) };
   }
 
+  // İz basma her karede binlerce hücre gezer: geri çağrısız, çöp bırakmayan düz döngüler
   _wheel(x, z, y) {
     if (this.depthAt(x, z) < 0.12) return;
-    this._edit(x - 0.34, z - 0.34, x + 0.34, z + 0.34, (cx, cz, old) => {
-      const d = Math.hypot(cx - x, cz - z);
-      if (d > 0.33) return old;
-      const cut = y - this.hf.heightAt(cx, cz), k = 1 - smoothstep(0.17, 0.33, d);
-      return cut < old ? old + (cut - old) * k : old;
-    });
+    const r = this.res, D = this.data, i0 = Math.floor((x - 0.34) / r), i1 = Math.ceil((x + 0.34) / r), j0 = Math.floor((z - 0.34) / r), j1 = Math.ceil((z + 0.34) / r);
+    for (let j = j0; j <= j1; j++) {
+      let touched = false;
+      for (let i = i0; i <= i1; i++) {
+        const s = this._slot(i >> 6, j >> 6); if (this.keys[s] !== this._key(i >> 6, j >> 6)) continue;
+        const cx = i * r, cz = j * r, d = len2(cx - x, cz - z); if (d > 0.33) continue;
+        const k = (j & (N - 1)) * N + (i & (N - 1)), cut = y - this.hf.heightAt(cx, cz); if (!(cut < D[k])) continue;
+        const v = Math.fround(D[k] + (cut - D[k]) * (1 - smoothstep(0.17, 0.33, d))); if (v !== D[k]) { D[k] = v; this.dirtyTile[s] = 1; touched = true; }
+      }
+      if (touched) this._mark(j & (N - 1), j & (N - 1));
+    }
   }
 
   /** Gövde altı karı yarar; yanlara yumuşak bir set yığılır. */
   _body(p, size, moved) {
     const R = p.R, W = size.halfWidth, L = size.halfLength, up = R[4];
     if (up < 0.6 || this.depthAt(p.x, p.z) < 0.12) return;
-    const e = L + 1.2;
-    this._edit(p.x - e, p.z - e, p.x + e, p.z + e, (cx, cz, old, i, j) => {
-      const dx = cx - p.x, dz = cz - p.z;
-      const lx = (R[0] * dx + R[6] * dz), lz = (R[2] * dx + R[8] * dz), ax = Math.abs(lx);
-      if (ax > W + 0.75 || lz > L + 0.05 || lz < -L) return old;
-      if (ax < W) {
-        // Gövde alt düzleminin dünya yüksekliği
-        const y = p.y + SNOW.belly / up - (R[1] * dx + R[7] * dz) / up + (hash(i, j) - 0.5) * 0.05;
-        const cut = y - this.hf.heightAt(cx, cz), k = 1 - smoothstep(W - 0.16, W, ax);
-        return cut < old ? old + (cut - old) * k : old;
+    const e = L + 1.2, r = this.res, D = this.data, i0 = Math.floor((p.x - e) / r), i1 = Math.ceil((p.x + e) / r), j0 = Math.floor((p.z - e) / r), j1 = Math.ceil((p.z + e) / r);
+    for (let j = j0; j <= j1; j++) {
+      let touched = false;
+      for (let i = i0; i <= i1; i++) {
+        const cx = i * r, cz = j * r, dx = cx - p.x, dz = cz - p.z, lx = R[0] * dx + R[6] * dz, lz = R[2] * dx + R[8] * dz, ax = Math.abs(lx);
+        if (ax > W + 0.75 || lz > L + 0.05 || lz < -L) continue;
+        const s = this._slot(i >> 6, j >> 6); if (this.keys[s] !== this._key(i >> 6, j >> 6)) continue;
+        const k = (j & (N - 1)) * N + (i & (N - 1)), old = D[k]; let v = old;
+        if (ax < W) {
+          // Gövde alt düzleminin dünya yüksekliği
+          const cut = p.y + SNOW.belly / up - (R[1] * dx + R[7] * dz) / up + (hash(i, j) - 0.5) * 0.05 - this.hf.heightAt(cx, cz);
+          if (cut < old) v = old + (cut - old) * (1 - smoothstep(W - 0.16, W, ax));
+        } else if (lz > 0.4 && old > -0.35) {
+          const u = (ax - W) / 0.75, prof = Math.sin(Math.PI * Math.min(1, u * 0.9 + 0.1));
+          const cap = SNOW.berm * prof * (0.55 + 0.9 * hash(i >> 2, j >> 2) * 0.6 + 0.2);
+          v = Math.max(old, Math.min(cap, old + moved * 0.1 * prof));
+        }
+        v = Math.fround(v); if (v !== old) { D[k] = v; this.dirtyTile[s] = 1; touched = true; }
       }
-      if (lz > 0.4 && old > -0.35) {
-        const u = (ax - W) / 0.75, prof = Math.sin(Math.PI * Math.min(1, u * 0.9 + 0.1));
-        const cap = SNOW.berm * prof * (0.55 + 0.9 * hash(i >> 2, j >> 2) * 0.6 + 0.2);
-        return Math.max(old, Math.min(cap, old + moved * 0.1 * prof));
-      }
-      return old;
-    });
+      if (touched) this._mark(j & (N - 1), j & (N - 1));
+    }
   }
 
   /** Aracın önündeki karın tazeliği: 1 el değmemiş, 0 açılmış yol. */

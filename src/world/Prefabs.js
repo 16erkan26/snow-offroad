@@ -1,12 +1,13 @@
 // Hazır modeller: köprüler, şelaleler, yapılar, kaya ve buz kütleleri. Her model bir kez üretilir,
 // dünyanın her yerinde örneklenir. Yerel eksen: +Z ileri / yola bakan yüz, y=0 kar yüzeyi.
 import * as THREE from 'three';
-import { MeshBuilder } from '../core/MeshBuilder.js';
+import { MeshBuilder, coarse } from '../core/MeshBuilder.js';
 import { mulberry32, createNoise2D, smoothstep, lerp, clamp } from '../core/math.js';
 import { sdfGeometry, smin } from '../core/Sdf.js';
 import { PAL } from './atmosphere.js';
 import { pineGeometry } from './Pine.js';
 import { DECK_DROP } from './World.js';
+import { places } from './Places.js';
 
 const SNOW = new THREE.Color(0xf1f4ff), SNOW2 = new THREE.Color(0xbcc8f6), ROCK = new THREE.Color(0x5a638f), _t = new THREE.Color();
 const shadeSnow = (c, n) => _t.copy(SNOW2).lerp(SNOW, smoothstep(-0.35, 0.65, n.y));
@@ -391,9 +392,13 @@ function cabinFar() {
 
 /** Bütün model kümeleri: ad -> { radius, parts: [{ mat, levels:[{geometry,max,cast}] }] } */
 export function buildPrefabs() {
-  const out = {}, one = (name, list, radius, near, far, cast = true) => { out[name] = { radius, parts: list.map(([mat, g]) => ({ mat, levels: mat === 'glow' || mat === 'water' || mat === 'pool' || mat === 'iceIn' ? [{ geometry: g, max: far }] : [{ geometry: g, max: near, cast }, { geometry: g, max: far }] })) }; };
+  const out = {}, one = (name, list, radius, near, far, cast = true) => {
+    // Uzak düzey: gözün seçemeyeceği ayrıntılar birleştirilmiş kopya
+    const soft = (mat, g) => { const n = (q) => (q.index || q.attributes.position).count, l = coarse(g, Math.max(0.12, (near || 60) / 340)); return n(l) && n(l) < n(g) * 0.8 ? l : g; };
+    out[name] = { radius, parts: list.map(([mat, g]) => ({ mat, levels: mat === 'glow' || mat === 'water' || mat === 'pool' || mat === 'iceIn' ? [{ geometry: g, max: far }] : near ? [{ geometry: g, max: near, cast }, { geometry: soft(mat, g), max: far }] : [{ geometry: g, max: 150 }, { geometry: soft(mat, g), max: far }] })) };
+  };
   [{ seed: 5, tiers: 5, width: 2.0, height: 7.4 }, { seed: 6, tiers: 4, width: 2.5, height: 6.6 }, { seed: 7, tiers: 6, width: 1.9, height: 9 }].forEach((k, i) => {
-    out['pine' + i] = { radius: k.height, tree: true, parts: [{ mat: 'pine', levels: [{ geometry: pineGeometry(k, 0), max: 26, cast: true }, { geometry: pineGeometry(k, 1), max: 84, cast: true }, { geometry: pineGeometry(k, 2), max: 270 }, { geometry: pineGeometry(k, 3), max: 820 }] }] };
+    out['pine' + i] = { radius: k.height, tree: true, parts: [{ mat: 'pine', levels: [{ geometry: pineGeometry(k, 0), max: 23, cast: true }, { geometry: pineGeometry(k, 1), max: 84, cast: true }, { geometry: pineGeometry(k, 2), max: 270 }, { geometry: pineGeometry(k, 3), max: 820 }] }] };
   });
   for (const i of [0, 1]) out['rock' + i] = { radius: 2, tree: true, parts: [{ mat: 'lam', levels: [{ geometry: rock(i + 2, 2), max: 60, cast: true }, { geometry: rock(i + 2, 1), max: 400 }] }] };
   const c = cabin(); out.cabin = { radius: 7, parts: [{ mat: 'lam', levels: [{ geometry: c.body, max: 110, cast: true }, { geometry: cabinFar(), max: 760 }] }, { mat: 'glow', levels: [{ geometry: c.glow, max: 700 }] }] };
@@ -404,5 +409,6 @@ export function buildPrefabs() {
   one('tunnel', tunnel(), 26, 60, 700); for (const i of [0, 1]) { one('spire' + i, spire(i + 3), 8, 55, 700); one('hoodoo' + i, hoodoo(i + 4), 10, 75, 780); }
   one('arch', arch(), 18, 95, 780); one('log', log(), 18, 80, 400); one('chapel', chapel(), 12, 120, 780); one('tower', tower(), 12, 100, 780); one('hut', hut(), 3, 60, 500); one('ship', ship(), 18, 120, 780);
   one('lantern', lantern(), 3, 50, 420); one('board', board(), 3, 60, 300); one('flags', flags(), 9, 60, 380); one('cairn', cairn(), 2, 60, 320); one('snowman', snowman(), 2, 60, 300); one('pool', pool(), 9, 0, 600, false);
+  for (const q of places({ blob, shadeSnow, pine: () => pineGeometry({ seed: 23, tiers: 5, width: 1.9, height: 9 }, 1) })) one(...q);
   return out;
 }

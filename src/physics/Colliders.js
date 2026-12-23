@@ -1,6 +1,6 @@
 // Statik engeller (ağaç gövdesi, kaya, köprü korkuluğu). Dünya dilimleriyle birlikte eklenip silinir.
 export class Colliders {
-  constructor(cell = 12) { this.cell = cell; this.groups = new Map(); }
+  constructor(cell = 12) { this.cell = cell; this.groups = new Map(); this.moving = null; }
 
   key(i, j) { return i * 1e6 + j; }
 
@@ -22,6 +22,7 @@ export class Colliders {
       if (z < g.z0 - m || z > g.z1 + m) continue;
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = g.map.get(this.key(i + a, j + b)); if (l) for (const c of l) out.push(c); }
     }
+    if (this.moving) for (const c of this.moving) if (Math.abs(c.x - x) < m && Math.abs(c.z - z) < m) out.push(c);
     return out;
   }
 }

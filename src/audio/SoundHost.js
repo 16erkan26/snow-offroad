@@ -21,6 +21,7 @@ export class SoundHost {
   poke() { if (this.on && this.ctx && this.ctx.state !== 'running') this.ctx.resume?.(); }
   stop() { this.on = false; this.sound?.volume(false); clearTimeout(this.idle); this.idle = setTimeout(() => { if (!this.on) this.ctx?.suspend?.(); }, 400); }
 
+  station(n) { this.settings.station = n; if (n && !this.settings.music) this.toggle('music'); saveSettings(this.settings); this.sound?.tune(n); }
   toggle(kind) { this.settings[kind] = !this.settings[kind]; saveSettings(this.settings); this.sound?.toggle(kind, this.settings[kind]); return this.settings[kind]; }
   update(dt, st, env) { if (this.sound && this.on && this.ctx.state === 'running') this.sound.update(dt, st, env()); }
 }

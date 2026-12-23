@@ -10,8 +10,8 @@ const BAND = 0.16;    // sınırdan önceki geçiş payı
 const ORIGIN = 1024; // örnek matrisleri buraya göre yazılır: çok uzakta da titremez
 
 export class InstancedLOD {
-  /** levels: [{geometry, max, cast}] artan uzaklık. */
-  constructor(scene, material, levels, radius, fade, layer = LAYER.MAIN) {
+  /** levels: [{geometry, max, cast}] artan uzaklık. close: en yakın düzeyin [malzemesi, geçiş malzemesi]. */
+  constructor(scene, material, levels, radius, fade, layer = LAYER.MAIN, close = null) {
     this.layer = layer;
     Object.assign(this, { scene, material, radius, fade, levels: levels.filter((l) => l.max > 0) });
     this.scale = 1; this.slabs = new Map();
@@ -19,7 +19,8 @@ export class InstancedLOD {
     const n = (this.n = this.levels.length), geo = this.levels.map((l) => l.geometry);
     this.soft = geo.map((g, k) => !!fade && g !== geo[k + 1]); // aynı geometri arasında geçişe gerek yok
     // 0..n-1 düzeyler, n..2n-1 aynı düzeylerin geçiş hâlindeki örnekleri
-    this.meshes = this.levels.map((l) => this._mesh(l, 16)); if (fade) for (const l of this.levels) this.meshes.push(this._mesh(l, 8, fade));
+    this.meshes = this.levels.map((l, i) => this._mesh(l, 16, (!i && close?.[0]) || material)); if (fade) this.levels.forEach((l, i) => this.meshes.push(this._mesh(l, 8, (!i && close?.[1]) || fade)));
+    this.counts = new Int32Array(this.meshes.length);
   }
 
   _mesh(l, cap, material = this.material) {
@@ -56,7 +57,7 @@ export class InstancedLOD {
     if (!this.slabs.size && !this.dirty) return;
     this.dirty = false;
     _f.setFromProjectionMatrix(_pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    const cp = camera.position, L = this.levels, counts = new Array(this.meshes.length).fill(0), base = Math.round(cp.z / ORIGIN) * ORIGIN, reach = this.far * this.scale;
+    const cp = camera.position, L = this.levels, counts = this.counts.fill(0), base = Math.round(cp.z / ORIGIN) * ORIGIN, reach = this.far * this.scale;
     for (const b of this.slabs.values()) {
       if (cp.z < b.z0 - reach || cp.z > b.z0 + 128 + reach) continue;
       for (let i = 0; i < b.items.length; i++) {
@@ -73,13 +74,15 @@ export class InstancedLOD {
         else { this._put(k + this.n, counts, b.mat, i, shift, t, f, 1); if (k + 1 < L.length) this._put(k + 1 + this.n, counts, b.mat, i, shift, t, f, 0); }
       }
     }
-    this.meshes.forEach((im, k) => {
-      im.count = counts[k]; im.visible = counts[k] > 0;
-      if (!counts[k]) return;
+    for (let k = 0; k < this.meshes.length; k++) {
+      const im = this.meshes[k], c = counts[k]; im.count = c; im.visible = c > 0;
+      if (!c) continue;
       im.matrix.makeTranslation(0, 0, base); im.matrixWorld.copy(im.matrix);
-      for (const [a, s] of [[im.instanceMatrix, 16], [im.instanceColor, 3]]) { a.clearUpdateRanges(); a.addUpdateRange(0, counts[k] * s); a.needsUpdate = true; }
-    });
+      this._send(im.instanceMatrix, c * 16); this._send(im.instanceColor, c * 3);
+    }
   }
+
+  _send(a, n) { const r = a.updateRanges; if (r.length === 1) { r[0].start = 0; r[0].count = n; } else { a.clearUpdateRanges(); a.addUpdateRange(0, n); } a.needsUpdate = true; }
 
   _put(k, counts, mat, i, shift, x, y, z) {
     let im = this.meshes[k]; const c = counts[k]++; if (c >= im.cap) im = this._grow(k);

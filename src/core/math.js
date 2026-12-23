@@ -61,3 +61,7 @@ export function toHalf(v) {
   if (e <= 0) return e < -10 ? s : s | (((x & 0x7fffff) | 0x800000) >> (14 - e));
   return e >= 31 ? s | 0x7bff : s | (e << 10) | ((x >>> 13) & 0x3ff);
 }
+
+/** Uzunluk. Math.hypot yavaştır ve her çağrıda çöp bırakır; sık koşan yerlerde bunlar kullanılır. */
+export const len2 = (x, y) => Math.sqrt(x * x + y * y);
+export const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);

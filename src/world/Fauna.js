@@ -1,6 +1,6 @@
 // Yaban hayatı: geyik sürüleri, tilkiler, yol kenarındaki kuşlar. Yalnızca davranış; Three.js'e bağımlı değildir.
 // Sürülerin yeri sıra numarasından türetilir (dünya gibi hep aynı). Araca hiçbir zaman çarpmazlar: önden kaçılırlar.
-import { mulberry32, clamp, lerp, damp } from '../core/math.js';
+import { mulberry32, clamp, lerp, damp, len2 } from '../core/math.js';
 import { trailFrame, trailOffset } from './path.js';
 import { regionAt } from './regions.js';
 
@@ -22,10 +22,10 @@ export function packAt(world, i) {
   if (!kind) return null;
   for (let tries = 0; tries < 24; tries++) {
     const z = z0 + (r() - 0.5) * (70 + tries * 9), f = trailFrame(z), side = r() < 0.5 ? 1 : -1, d = kind === 'kus' ? 6 + r() * 4 : kind === 'tilki' ? 9 + r() * 6 : 11 + r() * 7, x = f.x + f.lx * side * d, zz = z + f.lz * side * d;
-    if (world.near(z, 26).some((s) => ['chasm', 'tunnel', 'cross', 'stream', 'lake', 'pool', 'cabin', 'chapel'].includes(s.kind))) continue;
+    if (world.near(z, 26).some((s) => ['chasm', 'tunnel', 'cross', 'stream', 'lake', 'pool', 'cabin', 'chapel', 'alpine', 'ruin', 'fallen', 'wreck'].includes(s.kind)) || Math.abs(world.sideOffset(x, zz)) < 9) continue;
     const y = world.gridY(x, zz); if (Math.abs(y - world.trailY(z)) > 7 || Math.abs(world.gridY(x + 4, zz) - y) > 2.4 || Math.abs(world.gridY(x, zz + 4) - y) > 2.4) continue;
     const n = kind === 'geyik' ? 3 + Math.floor(r() * 4) : kind === 'tilki' ? 1 + (r() < 0.3 ? 1 : 0) : 9 + Math.floor(r() * 8);
-    return { i, kind, side, cross: kind === 'geyik' && (i === 3 || r() < 0.45), animals: Array.from({ length: n }, (_, k) => animal(world, kind, x, zz, k, r)) };
+    return { i, kind, side, cross: kind === 'geyik' && (i === 3 || r() < 0.7), animals: Array.from({ length: n }, (_, k) => animal(world, kind, x, zz, k, r)) };
   }
   return null;
 }
@@ -51,10 +51,10 @@ export class Fauna {
 
   _pack(p, dt, car) {
     const K = KIND[p.kind]; let near = 1e9;
-    for (const a of p.animals) if (a.mode !== 'gone') near = Math.min(near, Math.hypot(a.x - car.x, a.z - car.z));
+    for (const a of p.animals) if (a.mode !== 'gone') near = Math.min(near, len2(a.x - car.x, a.z - car.z));
     if (near > 330) return;
     // Hızlı araç daha uzaktan ürkütür; yavaş yaklaşan daha çok sokulabilir
-    const v = Math.abs(car.v), scare = near < K.flee * (0.45 + Math.min(1.1, v / 11)) || near < 9, across = p.cross && !p.fled && near < 32 + v * 2 && near > 24 && v > 3;
+    const v = Math.abs(car.v), scare = near < K.flee * (0.45 + Math.min(1.1, v / 11)) || near < 9 || (this.horn && near < 75), across = p.cross && !p.fled && near < 32 + v * 2 && near > 24 && v > 3;
     if ((scare || across) && !p.fled) {
       p.fled = true; const d = across ? -p.side : p.side;
       for (const a of p.animals) { a.mode = p.kind === 'kus' ? 'fly' : 'startle'; a.t = 0; a.rt = 0; a.dir = d; a.along = p.kind === 'geyik' && !across ? 3.5 + a.r * 2 : 0; }
@@ -64,7 +64,7 @@ export class Fauna {
   }
 
   _walker(a, dt, car, K, near) {
-    a.t += dt; let goal = 0, down = 0, look = 0; const dx = a.x - car.x, dz = a.z - car.z, d = Math.hypot(dx, dz);
+    a.t += dt; let goal = 0, down = 0, look = 0; const dx = a.x - car.x, dz = a.z - car.z, d = len2(dx, dz);
     if (a.mode === 'startle' && a.t > a.wait) { a.mode = 'run'; a.t = 9; }
     if (a.mode === 'run') {
       a.rt += dt;
@@ -77,7 +77,7 @@ export class Fauna {
     } else {
       a.h2 = undefined;
       const cyc = (a.t + a.r * 9) % 11; // otlar, arada birkaç adım yürür
-      if (cyc < 3) { goal = K.walk; const home = Math.hypot(a.x - a.hx, a.z - a.hz) > 6 ? Math.atan2(a.hx - a.x, a.hz - a.z) : a.h + Math.sin(a.t * 0.7 + a.r * 20) * 0.6; a.h += clamp(wrap(home - a.h), -dt, dt); } else if (cyc < 9.5) down = 1;
+      if (cyc < 3) { goal = K.walk; const home = len2(a.x - a.hx, a.z - a.hz) > 6 ? Math.atan2(a.hx - a.x, a.hz - a.z) : a.h + Math.sin(a.t * 0.7 + a.r * 20) * 0.6; a.h += clamp(wrap(home - a.h), -dt, dt); } else if (cyc < 9.5) down = 1;
     }
     a.v += (goal - a.v) * damp(goal > a.v ? 3.2 : 2.2, dt); if (a.v < 0.02) a.v = 0;
     a.x += Math.sin(a.h) * a.v * dt; a.z += Math.cos(a.h) * a.v * dt;
@@ -91,7 +91,7 @@ export class Fauna {
   _apart(a, car, K) {
     const s = Math.sin(car.h), c = Math.cos(car.h), dx = a.x - car.x, dz = a.z - car.z, u = dx * s + dz * c, w = dx * c - dz * s, W = 1.5 + K.body, L = 2.9 + K.body;
     if (Math.abs(u) < L && Math.abs(w) < W) { const q = (w < 0 ? -W : W) - w; a.x += c * q; a.z -= s * q; }
-    for (const o of this.colliders.query(a.x, a.z, (this._q ||= []))) { const ex = a.x - o.x, ez = a.z - o.z, e = Math.hypot(ex, ez), R = o.r + 0.45 * K.body; if (e < R && e > 1e-4 && (o.h || Math.abs(o.y - a.y) < R + 1)) { a.x += (ex / e) * (R - e); a.z += (ez / e) * (R - e); } }
+    for (const o of this.colliders.query(a.x, a.z, (this._q ||= []))) { const ex = a.x - o.x, ez = a.z - o.z, e = len2(ex, ez), R = o.r + 0.45 * K.body; if (e < R && e > 1e-4 && (o.h || Math.abs(o.y - a.y) < R + 1)) { a.x += (ex / e) * (R - e); a.z += (ez / e) * (R - e); } }
   }
 
   /** Kaçış yönü: yolun dışına ve araçtan öteye; sarp yer ve uçurum varsa en yakın geçilebilir yön. */

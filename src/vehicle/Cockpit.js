@@ -21,12 +21,12 @@ export class Cockpit {
     const geo = b.build(), mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.wipers = PIVOTS.map(([x, y]) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, 0.035); this.pane.add(m); return m; });
 
-    this.u = { uT: { value: 0 }, uCycle: { value: 6 }, uWet: { value: 1 }, uNoise: NOISE, uNight: MOOD.night, uSun: { value: new THREE.Vector3() }, uSnow: { value: 1 } };
+    this.u = { uT: { value: 0 }, uCycle: { value: 6 }, uWet: { value: 1 }, uNoise: NOISE, uNight: MOOD.night, uSun: { value: new THREE.Vector3() }, uSnow: { value: 1 }, uFog: { value: 0 }, uPile: { value: 0 } };
     const g = new THREE.PlaneGeometry(1.56, 0.9).translate(0, 0.45, 0);
     this.glass = new THREE.Mesh(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: this.u, side: THREE.DoubleSide,
       vertexShader: 'varying vec2 vP; varying vec3 vW; void main(){ vP = position.xy; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `varying vec2 vP; varying vec3 vW; uniform float uT, uCycle, uNight, uSnow; uniform sampler2D uNoise; uniform vec3 uSun;
+      fragmentShader: `varying vec2 vP; varying vec3 vW; uniform float uT, uCycle, uNight, uSnow, uFog, uPile; uniform sampler2D uNoise; uniform vec3 uSun;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
         // Silecek bu noktadan geçeli kaç saniye oldu? (-1: hiç uğramaz)
         float since(vec2 c){ vec2 d = vP - c; float r = length(d); if (r < 0.13 || r > ${ARM.toFixed(2)}) return -1.0;
@@ -49,6 +49,11 @@ export class Cockpit {
           float glare = pow(max(dot(V, uSun), 0.0), 10.0) * (1.0 - uNight);
           vec3 c = mix(mix(vec3(0.62, 0.68, 0.95), vec3(1.25, 0.86, 0.70), glare), vec3(0.16, 0.21, 0.40), uNight);
           al += glare * 0.10 * (0.5 + n);                                                       // tozlu camda güneş
+          // Silecek kapalıyken camı örten kar; ilk süpürüşte açılır
+          float pile = uPile * (swept ? smoothstep(uCycle * 0.45, uCycle * 0.6, s) : 1.0); al = max(al, 0.86 * smoothstep(1.0 - pile * 1.25, 1.35 - pile * 1.25, n * 0.45 + f * 0.35 + (0.5 - 0.35 * vP.y)));
+          // İçeriden buğu: yukarıdan ve kenarlardan basar, sıcak hava alttan açar
+          float ft = 0.10 + 0.42 * (1.0 - smoothstep(0.1, 0.8, vP.y + (n - 0.5) * 0.3)) * smoothstep(0.75, 0.2, abs(vP.x)), fg = smoothstep(ft, ft + 0.45, uFog) * (0.60 + 0.10 * f);
+          c = mix(c, mix(vec3(0.74, 0.76, 0.93), vec3(0.13, 0.17, 0.31), uNight), fg * 0.8); al = al + (1.0 - al) * fg;
           if (al < 0.005) discard; gl_FragColor = vec4(c, min(al, 0.9));
           #include <colorspace_fragment>
         }`,
@@ -100,33 +105,49 @@ export class Cockpit {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     this.side = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: this.u,
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec3 vP; uniform sampler2D uNoise; uniform float uNight, uSnow;
+      fragmentShader: `varying vec3 vP; uniform sampler2D uNoise; uniform float uNight, uSnow, uFog;
         float gap(float v, float a, float b){ return min(v - a, b - v); }
         void main(){ float e = min(min(vP.y - 1.165, 1.775 - vP.y), max(gap(vP.z, -0.13, 0.81 - (vP.y - 1.2) * 0.72), max(gap(vP.z, -0.95, -0.31), gap(vP.z, -1.79, -1.11)))); vec2 q = vP.zy;
           float n = texture2D(uNoise, q * 1.4).r, f = texture2D(uNoise, q * 6.0).a; if (e < 0.0) discard; float al = smoothstep(0.07, 0.0, e + (n - 0.5) * 0.11 + (vP.y - 1.215) * 0.12) * (0.6 + 0.4 * f) * (0.25 + 0.45 * uSnow);
-          al += 0.05 * smoothstep(0.35, 0.65, fract((vP.z + vP.y * 0.8) * 1.1)) * smoothstep(1.0, 0.75, fract((vP.z + vP.y * 0.8) * 1.1)) * (1.0 - uNight); if (al < 0.005) discard;
+          al += 0.05 * smoothstep(0.35, 0.65, fract((vP.z + vP.y * 0.8) * 1.1)) * smoothstep(1.0, 0.75, fract((vP.z + vP.y * 0.8) * 1.1)) * (1.0 - uNight); float ft = 0.12 + 0.35 * (1.0 - smoothstep(1.2, 1.7, vP.y)); al = max(al, smoothstep(ft, ft + 0.45, uFog) * (0.55 + 0.15 * n)); if (al < 0.005) discard;
           gl_FragColor = vec4(mix(vec3(0.80, 0.84, 1.02), vec3(0.18, 0.23, 0.42), uNight), min(al, 0.8));
           #include <colorspace_fragment>
         }` })); this.side.renderOrder = 24; cockpit.add(this.side);
   }
 
   _screen(cockpit) {
-    const c = (this.canvas = document.createElement('canvas')); c.width = 320; c.height = 168;
+    const c = (this.canvas = document.createElement('canvas')); c.width = 320; c.height = 212;
     this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.generateMipmaps = false; this.tex.minFilter = THREE.LinearFilter;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.292, 0.15), new THREE.MeshBasicMaterial({ map: this.tex, fog: false }));
-    m.position.set(-0.08, 1.187, 0.4605); m.rotation.set(-0.15, Math.PI, 0, 'YXZ'); cockpit.add(m);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.296, 0.196), new THREE.MeshBasicMaterial({ map: this.tex, fog: false }));
+    this.touch = m; m.position.set(-0.08, 1.207, 0.4605); m.rotation.set(-0.15, Math.PI, 0, 'YXZ'); cockpit.add(m);
     this.next = 0;
   }
 
+  /** Dokunmatik düğmenin (0..3) dünya konumu. */
+  keyAt(i, out) { return this.touch.localToWorld(out.set((-0.375 + i * 0.25) * 0.296, 0.40 * 0.196, 0)); }
+
+  /** Ekranın üstündeki dört (altta pedal düğmeleri örtmesin) düğme: radyo, silecek, far, ısıtma. */
+  _keys(g, cabin) {
+    for (let i = 0; i < 4; i++) {
+      const on = cabin?.lit(i), x = i * 80 + 40, y = 22; g.fillStyle = on ? '#ffcf8a' : '#26305f'; g.beginPath(); g.roundRect?.(i * 80 + 4, 3, 72, 38, 9); g.fill();
+      g.strokeStyle = g.fillStyle = on ? '#2a2350' : '#9fb6ff'; g.lineWidth = 3.4; g.lineCap = 'round'; g.beginPath();
+      if (i === 0) { g.moveTo(x - 7, y + 8); g.lineTo(x - 7, y - 10); g.lineTo(x + 9, y - 13); g.lineTo(x + 9, y + 5); g.stroke(); g.beginPath(); g.ellipse(x - 11, y + 8, 5, 4, 0, 0, 7); g.ellipse(x + 5, y + 5, 5, 4, 0, 0, 7); g.fill(); }
+      else if (i === 1) { g.arc(x, y + 14, 27, -2.45, -0.69); g.moveTo(x, y + 13); g.lineTo(x + 11, y - 9); g.stroke(); }
+      else if (i === 2) { g.arc(x + 3, y, 11, -Math.PI / 2, Math.PI / 2); g.closePath(); g.stroke(); g.beginPath(); for (const q of [-8, 0, 8]) { g.moveTo(x - 5, y + q); g.lineTo(x - 17, y + q + 3); } g.stroke(); }
+      else { for (const q of [-12, 0, 12]) { g.moveTo(x + q, y + 12); g.bezierCurveTo(x + q - 9, y + 4, x + q + 9, y - 4, x + q, y - 12); } g.stroke(); }
+    }
+  }
+
   /** Yol ekranı: önümüzdeki kıvrımlar, bölge adı, kalan yol. */
-  _draw(info) {
+  _draw(info, cabin) {
     const g = this.canvas.getContext('2d'), { pos, heading, name, route, next } = info, S = 0.42;
-    g.fillStyle = '#141b40'; g.fillRect(0, 0, 320, 168);
+    g.fillStyle = '#141b40'; g.fillRect(0, 0, 320, 212); g.save(); g.translate(0, 44);
     const cs = Math.cos(heading), sn = Math.sin(heading), P = (x, z) => { const dx = x - pos.x, dz = z - pos.z; return [88 - (dx * cs - dz * sn) * S, 132 - (dx * sn + dz * cs) * S]; };
     g.save(); g.beginPath(); g.rect(0, 0, 176, 168); g.clip();
     g.strokeStyle = 'rgba(143,178,255,.16)'; g.lineWidth = 1; for (const r of [50, 125, 200]) { g.beginPath(); g.arc(88, 132, r * S * 1.5, 0, 7); g.stroke(); }
     const dir = Math.cos(heading - trailFrame(pos.z).heading) < 0 ? -1 : 1;
     for (const [w, col] of [[11, '#3a4a92'], [5, '#ffcf8a']]) { g.strokeStyle = col; g.lineWidth = w; g.lineJoin = g.lineCap = 'round'; g.beginPath(); for (let d = -110; d <= 420; d += 10) { const z = pos.z + d * dir, p = P(trailX(z), z); d === -110 ? g.moveTo(...p) : g.lineTo(...p); } g.stroke(); }
+    if (info.road) { const R = info.road; g.strokeStyle = '#8fd2ff'; g.lineWidth = 4; g.setLineDash([7, 7]); g.beginPath(); for (let i = 0; i < R.length; i++) { const p = P(...R[i]); i ? g.lineTo(...p) : g.moveTo(...p); } g.stroke(); g.setLineDash([]); if (info.goal) { const p = P(...info.goal); g.fillStyle = '#8fd2ff'; g.beginPath(); g.arc(p[0], p[1], 6, 0, 7); g.fill(); } }
     g.fillStyle = '#e5383f'; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(88, 119); g.lineTo(98, 142); g.lineTo(88, 136); g.lineTo(78, 142); g.closePath(); g.stroke(); g.fill();
     g.restore();
     const font = (w, s) => { g.font = `${w} ${s}px "Baloo 2", ui-rounded, system-ui, sans-serif`; };
@@ -136,13 +157,15 @@ export class Cockpit {
     L.forEach((t, i) => g.fillText(t, 184, 38 + i * s * 1.05));
     font(600, 17); g.fillStyle = '#9fb6ff'; g.fillText('Yol', 184, 104); g.fillText('Sonraki', 184, 142);
     font(800, 19); g.fillStyle = '#ffcf8a'; g.textAlign = 'right'; g.fillText(route, 312, 104); g.fillText(next, 312, 142);
-    this.tex.needsUpdate = true;
+    g.restore(); this._keys(g, cabin); this.tex.needsUpdate = true;
   }
 
-  update(dt, inside, speed, snow, info, gear, rpm) {
+  update(dt, inside, speed, snow, info, gear, rpm, cabin) {
+    const off = cabin?.wiper === 2, fast = cabin?.wiper === 1; this.u.uFog.value = cabin?.fog || 0;
     this.glass.visible = inside; this.u.uSnow.value = snow;
     const cyc = this.u.uCycle.value;
-    this.t += dt; if (this.t > cyc) { this.t -= cyc; this.u.uCycle.value = speed > 6 ? 4.6 : 7; if (this.t > this.u.uCycle.value) this.t = 0; }
+    this.t += dt; if (this.t > cyc) { if (off) this.t = cyc; else { this.t = 0; this.u.uCycle.value = fast ? 1.9 : speed > 6 ? 4.6 : 7; } } else if (fast && cyc > 1.9 && this.t > 1.24) { this.t = 0; this.u.uCycle.value = 1.9; }
+    if (cabin && !off && cabin.pile > 0 && this.t > 1.24 && this.t < cyc) cabin.pile = 0; this.u.uPile.value = cabin?.pile || 0;
     this.u.uT.value = this.t;
     const k = this.t < 1.24 ? 0.5 - 0.5 * Math.cos((Math.min(this.t, 1.24 - this.t) / 0.62) * Math.PI) : 0;
     for (const w of this.wipers) w.rotation.z = REST - k * SWEEP;
@@ -150,6 +173,6 @@ export class Cockpit {
       const k = 1 - Math.exp(-dt * 12); this.rpm += (rpm - this.rpm) * k; this.kmh = (this.kmh || 0) + (speed * 3.6 - (this.kmh || 0)) * k;
       this.needles[0].rotation.z = angle(Math.min(1, this.rpm / 6000)); this.needles[1].rotation.z = angle(Math.min(1, this.kmh / 140)); this._gear(gear, String(Math.round(this.kmh)));
     }
-    if (inside && (this.next -= dt) <= 0) { this.next = 0.2; this._draw(info()); }
+    if (inside && (this.next -= dt) <= 0) { this.next = 0.2; this._draw(info(), cabin); }
   }
 }

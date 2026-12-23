@@ -36,7 +36,41 @@ export class Sound {
     // Müzik
     const rev = ctx.createConvolver(); rev.buffer = hall(ctx); rev.connect(G(0.55, this.music));
     this.padF = F('lowpass', 850, 0.5, this.music); this.padF.connect(rev); this.pad = G(0.055, this.padF);
-    this.bell = G(0.05, this.music); this.bell.connect(rev);
+    this.bell = G(0.05, this.music); this.bell.connect(rev); this.beat = G(0.16, this.music); this.beatWet = G(0.22, rev); this.beat.connect(this.beatWet); this.tune(settings.station ?? 1);
+    // Küreme aracının dizeli, vinç motoru
+    this.plowF = F('lowpass', 700, 0.6, this.cabin); this.plowG = G(0, this.plowF); this.plowS = loop(engine(ctx, 900, 0.9, 23), this.plowG); this.plowS.playbackRate.value = 0.62;
+    const wo = ctx.createOscillator(); wo.type = 'sawtooth'; wo.frequency.value = 215; this.winchG = G(0, F('bandpass', 900, 0.7, this.fx)); wo.connect(this.winchG); wo.start(); this.winchO = wo;
+  }
+
+  /** Radyo kanalı: 0 kapalı, 1 dingin, 2 yolculuk, 3 gece. */
+  tune(n) { this.station = n; this.nextBeat = this.ctx.currentTime + 0.15; this.stepN = 0; if (n === 1) this.nextBar = 0; this.set(this.pad.gain, n === 1 ? 0.055 : 0, 0.3); this.set(this.bell.gain, n === 1 ? 0.05 : 0, 0.2); this.set(this.beat.gain, n > 1 ? 0.16 : 0, 0.1); }
+
+  /** Korna: basılı tutulduğu sürece çalar (en çok 3 sn). */
+  horn(on) {
+    const c = this.ctx, t = c.currentTime; if (!on) { this.hornN?.(); this.hornN = null; return; } if (this.hornN) return; this.hornN = this._honk([392, 494], 0.2, this.fx, 3);
+  }
+  _honk(f, gain, to, len) {
+    const c = this.ctx, t = c.currentTime + 0.004, g = c.createGain(), b = c.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f[0] * 5; b.connect(g); g.connect(to); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.02);
+    const os = f.map((q) => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = q; o.connect(b); o.start(t); o.stop(t + len); return o; });
+    return () => { const e = c.currentTime; g.gain.cancelScheduledValues(e); g.gain.setTargetAtTime(0, e, 0.03); for (const o of os) o.stop(e + 0.25); };
+  }
+  /** Kartal çığlığı: tizden inen, titreyen ses. */
+  cry(k) { const c = this.ctx, t = c.currentTime + 0.01; for (let i = 0; i < 3; i++) { const o = c.createOscillator(), g = c.createGain(), a = t + i * 0.34, d = i ? 0.24 : 0.42; o.frequency.setValueAtTime(2900 - i * 120, a); o.frequency.exponentialRampToValueAtTime(1750, a + d); g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(0.045 * k, a + 0.03); g.gain.exponentialRampToValueAtTime(0.0003, a + d); o.connect(g); g.connect(this.cabin); g.connect(this.padF); o.start(a); o.stop(a + d + 0.02); } }
+  click() { this.puff(2400, 0.035, 0.12, 1.5); }
+
+  /** Ritimli kanallar: kısa bas, tıngırdayan tel ya da elektrikli piyano, yumuşak davul. */
+  _beats() {
+    const c = this.ctx, road = this.station === 2, len = road ? 60 / 104 / 2 : 60 / 74 / 2; if (this.nextBeat < c.currentTime - 0.5) this.nextBeat = c.currentTime + 0.05;
+    while (this.nextBeat < c.currentTime + 0.35) {
+      const t = this.nextBeat, n = this.stepN++, s = n % 8, ch = (road ? DAY : NIGHT)[Math.floor(n / 16) % 4]; this.nextBeat += len * (road ? 1 : s % 2 ? 0.86 : 1.14);
+      const tone = (m, d, a, type, cut) => { const o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter(); o.type = type; o.frequency.value = midi(m); f.type = 'lowpass'; f.frequency.setValueAtTime(cut, t); f.frequency.exponentialRampToValueAtTime(cut * 0.25, t + d); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0004, t + d); o.connect(f); f.connect(g); g.connect(this.beat); o.start(t); o.stop(t + d + 0.03); };
+      const hit = (f, d, a) => { const q = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(); q.buffer = this.noise; b.type = 'highpass'; b.frequency.value = f; g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.0004, t + d); q.connect(b); b.connect(g); g.connect(this.beat); q.start(t, (n * 0.37) % 4); q.stop(t + d + 0.02); };
+      if (s === 0 || (road ? s === 4 : s === 5)) { const o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(125, t); o.frequency.exponentialRampToValueAtTime(46, t + 0.09); g.gain.setValueAtTime(road ? 0.55 : 0.5, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.24); o.connect(g); g.connect(this.beat); o.start(t); o.stop(t + 0.26); }
+      if (s === 2 || s === 6) hit(1500, 0.13, 0.16); hit(6500, 0.04, s % 2 ? 0.07 : 0.035);
+      if (s === 0 || s === 3 || (road && s === 6)) tone(ch[0] - 12, len * 1.8, 0.55, 'triangle', 900);
+      if (road) { const a = [0, 2, 3, 4, 3, 2, 4, 3][s]; tone(ch[a] + 12, 0.42, 0.30, 'sawtooth', 2600); if (Math.floor(n / 32) % 2 && s % 4 === 1) tone(ch[(n * 7) % 5] + 24, 0.7, 0.22, 'triangle', 5000); }
+      else { if (s === 0 || s === 5) for (const m of ch.slice(1)) tone(m + 12, 1.5, 0.20, 'triangle', 2200); if ((n * 5) % 11 < 3 && s % 2 === 0) tone(ch[(n * 3) % 5] + 24, 1.1, 0.17, 'sine', 5000); }
+    }
   }
 
   set(p, v, t = 0.06) { p.setTargetAtTime(v, this.ctx.currentTime, t); }
@@ -106,7 +140,9 @@ export class Sound {
     else if (env.bump > 5.5 && this.hit <= 0) { this.hit = 0.3; this.thump(74, 0.16, Math.min(0.34, env.bump * 0.025), 0.35); }
     if (deck) { this.plank += v * dt; if (this.plank > 0.95) { this.plank %= 0.95; this.thump(96 + Math.random() * 34, 0.1, 0.10 + Math.min(0.14, v * 0.012), 0.5); } }
     if (env.wipe && ins) this.puff(1700, 0.55, 0.035, 0.9);
-    this._music(env.night);
+    if (this.station === 1) this._music(env.night); else if (this.station > 1) this._beats();
+    const pl = env.plow, k = pl ? 1 - smoothstep(8, 150, pl.d) : 0; this.set(this.plowG.gain, k * k * 0.5, 0.15); if (pl) { this.set(this.plowS.playbackRate, 0.62 + pl.v * 0.035, 0.3); if (pl.honk) { const s = this._honk([185, 233], 0.05 + 0.2 * k, this.cabin, 1); setTimeout(s, 620); } }
+    this.set(this.winchG.gain, env.winch ? 0.05 + 0.05 * env.winch : 0, 0.05); this.set(this.winchO.frequency, 215 - 60 * (env.winch || 0), 0.1); if (env.cry) this.cry(env.cry);
   }
 
   _music(night) {
